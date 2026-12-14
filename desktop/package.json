@@ -1,0 +1,14 @@
+{
+  "name": "cet-practice-desktop",
+  "version": "1.6.0",
+  "private": true,
+  "description": "英语研习室 Electron 桌面客户端",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev"
+  },
+  "devDependencies": {
+    "electron": "^35.1.5"
+  }
+}

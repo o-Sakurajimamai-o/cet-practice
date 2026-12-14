@@ -4,6 +4,7 @@ import { LineProse } from './PdfProse'
 import { KyAnalysisText } from './KaoyanText'
 import { AnswerEvidence, CheckBadge, type AnswerCheck } from './KaoyanEvidence'
 import { blankPlace, chineseChars, englishWords, orderingHint, targetState, wordTarget } from '../kaoyan'
+import WordTokens from './WordTokens'
 import '../kaoyan.css'
 
 const PART_B = new Set(['ordering', 'gap', 'heading', 'opinion', 'match', 'tf'])
@@ -45,7 +46,7 @@ export function KaoyanQuestionBody(props: BodyProps) {
 function KaoyanOptions({ q, answer, displayAnswer, submitted, saving, markBase, review, onChoose, onKeyChoose, compact }: BodyProps & { compact: boolean }) {
   const locked = submitted || saving || !!review
   return <>
-    {!compact && q.stem && <div className="stem" data-mark-index={markBase}>{q.stem}</div>}
+    {!compact && q.stem && <div className="stem" data-mark-index={markBase}><WordTokens text={q.stem}/></div>}
     <div className={`opts${compact ? ' ky-compact' : ''}`} role="group" aria-label={`第 ${q.q_no} ${compact ? '空' : '题'}选项`}>
       {(q.options || []).map((o: any, optionIndex: number) => {
         const selected = answer === o.key
@@ -82,7 +83,7 @@ function KaoyanLetters({ q, answer, material, displayAnswer, submitted, saving, 
   const chosenIndex = options.findIndex(o => o.key === answer)
   const chosen = options[chosenIndex]
   return <>
-    {(variant === 'match' || tf) && q.stem && <div className="stem" data-mark-index={markBase}>{q.stem}</div>}
+    {(variant === 'match' || tf) && q.stem && <div className="stem" data-mark-index={markBase}><WordTokens text={q.stem}/></div>}
     {hint && <div className="ky-slot-hint">{hint}</div>}
     <div className="letter-row ky-letters" role="group" aria-label={`第 ${q.q_no} 题选项`}>
       {options.map(o => {
@@ -112,11 +113,13 @@ function KaoyanDraft({ q, answer, material, submitted, saving, markBase, review,
   const count = essay ? englishWords(text) : chineseChars(text)
   const state = targetState(count, target)
   return <>
-    {sentence && q.stem && <blockquote className="ky-sentence" lang="en" data-mark-index={markBase}>{q.stem}</blockquote>}
+    {sentence && q.stem && <blockquote className="ky-sentence" lang="en" data-mark-index={markBase}><WordTokens text={q.stem}/></blockquote>}
     {!essay && !sentence && <div className="ky-slot-hint">英译汉（整篇）：对照原文逐段书写译文。</div>}
     {review ? (essay && target ? <div className="ky-slot-hint">字数要求：{target.label}</div> : null) : <>
-      <div className="hint">此题由你自行完成，可只看题目；下方文本框仅用于记录草稿（可不填，不判分，不影响交卷）。</div>
-      <textarea className="essay" value={text} disabled={submitted || saving}
+      <div className="hint">{submitted
+        ? '交卷后仍可继续编辑或补充草稿，会自动保存（不参与客观题判分）。'
+        : '此题由你自行完成，可只看题目；下方文本框仅用于记录草稿（可不填，不判分，不影响交卷）。'}</div>
+      <textarea className="essay" value={text} disabled={saving}
         placeholder={essay ? '（可选）在此记录你的作文草稿…' : '（可选）在此记录你的译文草稿…'}
         aria-label={essay ? `第 ${q.q_no} 题作文草稿` : `第 ${q.q_no} 题译文草稿`} onChange={e => onDraft(e.target.value)}/>
       <div className="ky-draft-meta">

@@ -5,7 +5,7 @@ import { EXAM_NAME, paperShort, paperTitle, readExam, saveExam, sectionLabel, ty
 
 const SECTION_SHORT: Record<string, string> = { listening: '听力', cloze: '选词', matching: '匹配', reading1: '阅读1', reading2: '阅读2', writing: '写作', translation: '翻译' }
 const KAOYAN_SECTION_SHORT: Record<string, string> = { cloze: '完形', reading1: '阅读', matching: '新题型', translation: '翻译', writing: '写作' }
-const EXAM_SWITCH: [Exam, string][] = [['cet4', '英语四级 CET-4'], ['cet6', '英语六级 CET-6'], ['kaoyan', '考研英语']]
+const EXAM_SWITCH: [Exam, string][] = [['cet4', '英语四级 CET-4'], ['cet6', '英语六级 CET-6'], ['kaoyan', '考研英语'], ['ielts', '雅思 IELTS'], ['toefl', '托福 TOEFL']]
 // Tag tone per answer-check status: agreement reads as good, an open dispute as a warning, source-only stays neutral.
 const CHECK_TONE: Record<string, string> = { external_agree: 'ok', disputed_resolved: 'info', disputed_unresolved: 'warn', manual: 'info' }
 const SOURCE_KIND: Record<string, string> = { answer_key: '答案表', analysis: '解析', web_page: '网页', ocr_analysis: '扫描件 OCR' }

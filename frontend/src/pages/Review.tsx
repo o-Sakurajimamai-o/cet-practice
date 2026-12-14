@@ -1,12 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { wrongBook, favoritesList, historyList, createRedo, allMarks, deleteMark } from '../api'
-import QuestionDetailModal from '../components/QuestionDetailModal'
 import Icon from '../components/Icon'
+
+const QuestionDetailModal = lazy(() => import('../components/QuestionDetailModal'))
 import { KIND_CN, exportFileName, filterMarks, formatTime, groupMarks, keyOf, kind, locationLabel, markItems, markStats, marksCsv, paperLabel, sectionLabel, vocabularyText, type Bucket } from '../markStats'
 import { EXAM_NAME, examOf, groupLabel, paperTitle, readExam, saveExam, sectionLabel as sectionName, type Exam } from '../exam'
 
-const EXAM_SWITCH: [Exam, string][] = [['cet4', '英语四级 CET-4'], ['cet6', '英语六级 CET-6'], ['kaoyan', '考研英语']]
+const EXAM_SWITCH: [Exam, string][] = [['cet4', '英语四级 CET-4'], ['cet6', '英语六级 CET-6'], ['kaoyan', '考研英语'], ['ielts', '雅思 IELTS'], ['toefl', '托福 TOEFL']]
 // CET rows have no exam_type and keep their original look (raw paper key, API label, listening placeholder);
 // kaoyan rows name the paper and the part, and use the API preview because many kaoyan stems are placeholders.
 const isKaoyan = (row: any) => examOf(row) === 'kaoyan'
@@ -333,7 +334,7 @@ export default function Review() {
         </>
       )}
 
-      {detailUid && <QuestionDetailModal uid={detailUid} onClose={() => setDetailUid(null)} />}
+      {detailUid && <Suspense fallback={null}><QuestionDetailModal uid={detailUid} onClose={() => setDetailUid(null)} /></Suspense>}
     </div>
   )
 }

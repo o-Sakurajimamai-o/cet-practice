@@ -69,6 +69,7 @@ def main():
     parser.add_argument('--port', type=int, default=8765)
     args = parser.parse_args()
     home, bundle, user_root = runtime_paths()
+    frozen = getattr(sys, 'frozen', False)
     data = user_root / 'data'
     data.mkdir(parents=True, exist_ok=True)
     if sys.platform == 'darwin':
@@ -95,7 +96,7 @@ def main():
                 record = json.loads(record_path.read_text(encoding='utf-8'))
                 if local_request(record).get('instance_id') == record.get('instance_id'):
                     if not args.no_browser: webbrowser.open(f"http://127.0.0.1:{record['port']}/")
-                    print('Already running. Opened the existing instance.'); return
+                    print(f"Already running: http://127.0.0.1:{record['port']}/"); return
             except (OSError, ValueError, KeyError): time.sleep(.25)
         raise RuntimeError('Another instance is starting or stopping. Please wait and retry.')
 
@@ -106,7 +107,8 @@ def main():
         if not database.exists():
             seed = bundle / 'seed/cet6.db'
             if not seed.exists(): seed = home / 'seed/cet6.db'
-            if not seed.is_file(): raise RuntimeError('Question seed missing. Extract the entire ZIP first.')
+            if not seed.is_file():
+                raise RuntimeError('Missing seed/cet6.db. Extract the question bank from the release archive.')
             temporary = data / 'cet6.db.new'
             shutil.copy2(seed, temporary)
             temporary.replace(database)
@@ -114,6 +116,7 @@ def main():
         report = data / 'import-report.json'
         if not report.exists(): shutil.copy2(bundle / 'seed/import-report.json', report)
         settings_path = user_root / 'settings.json'
+        os.environ['CET_SETTINGS_PATH'] = str(settings_path)
         settings = json.loads(settings_path.read_text(encoding='utf-8-sig')) if settings_path.exists() else {}
         resources = Path(settings.get('resource_directory', 'resources'))
         if not resources.is_absolute(): resources = home / resources
@@ -124,14 +127,21 @@ def main():
             os.environ['CET_PDF_RESOURCE_ROOT'] = str(Path(settings['pdf_resource_directory']).expanduser().resolve())
         os.environ['CET6_FRONTEND_DIST'] = str(bundle / 'frontend/dist')
         os.environ['CET6_DB_PATH'] = str(database)
-        os.environ['CET6_SEED_DB'] = str(bundle / 'seed/cet6.db')
-        edition = json.loads((bundle / 'seed/release.json').read_text(encoding='utf-8'))['audio_edition']
+        if frozen:
+            os.environ['CET6_SEED_DB'] = str(bundle / 'seed/cet6.db')
+            edition = json.loads((bundle / 'seed/release.json').read_text(encoding='utf-8'))['audio_edition']
+        else:
+            # Development uses the working database as-is. Only packaged releases
+            # ship edition metadata and automatically merge question bank updates.
+            os.environ.pop('CET6_SEED_DB', None)
+            edition = 'WithAudio' if resources.is_dir() else 'NoAudio'
+            sys.path.insert(0, str(home / 'backend'))
         if edition not in ('NoAudio', 'WithAudio'): raise RuntimeError('Unknown release edition')
         os.environ['CET_AUDIO_EDITION'] = edition
         instance_id, token = secrets.token_hex(16), secrets.token_hex(32)
         os.environ['CET6_INSTANCE_TOKEN'] = token
-        if not getattr(sys, 'frozen', False): sys.path.insert(0, str(home / 'backend'))
         from app.main import app
+        app.state.package_edition = edition
         import uvicorn
         # Bind first and pass the reserved socket to Uvicorn, avoiding a port race.
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -149,6 +159,8 @@ def main():
         tmp = record_path.with_suffix('.tmp')
         tmp.write_text(json.dumps(record), encoding='utf-8'); tmp.replace(record_path)
         print(f'CET Practice: http://127.0.0.1:{port}/')
+        if not frozen and sys.platform == 'win32':
+            print('使用期间请保留此窗口，双击 Stop.bat 可停止服务。')
         print('Use the menu bar Quit command on macOS, or Stop.bat / Ctrl+C on Windows.')
         print(f'Personal progress: {data}')
         def open_when_ready():
@@ -172,6 +184,9 @@ def main():
             except (OSError, ValueError): pass
     finally:
         release_lock(lock)
+    if getattr(app.state, 'mac_update', None):
+        from app.routers.updates import finish_mac_update
+        finish_mac_update(*app.state.mac_update)
     if native_quit_app is not None:
         native_quit_app.replyToApplicationShouldTerminate_(True)
 
@@ -186,10 +201,10 @@ if __name__ == '__main__':
             try:
                 from AppKit import NSAlert
                 alert = NSAlert.alloc().init()
-                alert.setMessageText_('四六级研习室未能启动')
+                alert.setMessageText_('英语研习室未能启动')
                 alert.setInformativeText_(str(exc))
                 alert.runModal()
             except Exception:
                 pass
-        if sys.stdin and sys.stdin.isatty(): input('Press Enter to close...')
+        if getattr(sys, 'frozen', False) and sys.stdin and sys.stdin.isatty(): input('Press Enter to close...')
         sys.exit(1)

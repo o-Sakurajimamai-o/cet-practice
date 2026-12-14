@@ -1,2 +1,2 @@
 @echo off
-"%~dp0CET-Practice.exe" --stop
+"%~dp0Start.bat" --stop

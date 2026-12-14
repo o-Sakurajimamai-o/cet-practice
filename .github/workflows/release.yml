@@ -1,0 +1,422 @@
+name: Build, verify and publish release
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (e.g. v1.6.0; defaults to v{APP_VERSION})'
+        required: false
+        type: string
+        default: ''
+      release_id:
+        description: 'Existing draft release ID (blank to auto-resolve matching draft release)'
+        required: false
+        type: string
+        default: ''
+      seed_asset:
+        description: 'Verified public v1.5.0 ZIP or a clean seed ZIP on the draft release'
+        required: false
+        type: string
+        default: 'CET-Practice-v1.5.0-Windows-x64-NoAudio.zip'
+      seed_sha256:
+        description: 'Expected SHA-256 hex digest of the build seed ZIP'
+        required: false
+        type: string
+        default: '4abb942aa5ea5eedf4674b4e8385759a9c53ac1f3aac59e535e4e007edd49168'
+      publish:
+        description: 'Publish all six verified packages to the draft GitHub release'
+        required: false
+        type: boolean
+        default: false
+      release_notes:
+        description: 'Optional custom release notes body (verification and size summary are appended)'
+        required: false
+        type: string
+        default: ''
+permissions:
+  contents: write
+  actions: read
+jobs:
+  prepare:
+    name: Prepare release metadata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      app_version: ${{ steps.meta.outputs.app_version }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      release_id: ${{ steps.meta.outputs.release_id }}
+      seed_asset: ${{ steps.meta.outputs.seed_asset }}
+      seed_sha256: ${{ steps.meta.outputs.seed_sha256 }}
+      source_sha: ${{ steps.meta.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - id: meta
+        name: Validate version, tag and draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_RELEASE_ID: ${{ inputs.release_id }}
+          INPUT_SEED_ASSET: ${{ inputs.seed_asset }}
+          INPUT_SEED_SHA256: ${{ inputs.seed_sha256 }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, str(Path('backend').resolve()))
+          from app.version import APP_VERSION
+
+          expected_tag = f'v{APP_VERSION}'
+          release_tag = (os.environ.get('INPUT_RELEASE_TAG') or '').strip() or expected_tag
+          assert release_tag == expected_tag, f'release_tag {release_tag!r} must match v{{APP_VERSION}} ({expected_tag!r})'
+
+          seed_asset = (os.environ.get('INPUT_SEED_ASSET') or '').strip() or 'CET-Practice-v1.5.0-Windows-x64-NoAudio.zip'
+          assert seed_asset == Path(seed_asset).name and '/' not in seed_asset and '\\' not in seed_asset and '..' not in seed_asset, seed_asset
+
+          seed_sha256 = (os.environ.get('INPUT_SEED_SHA256') or '').strip().lower() or '4abb942aa5ea5eedf4674b4e8385759a9c53ac1f3aac59e535e4e007edd49168'
+          assert re.fullmatch(r'[0-9a-f]{64}', seed_sha256), f'Invalid seed_sha256: {seed_sha256!r}'
+
+          source_sha = os.environ['SOURCE_SHA'].strip()
+          assert re.fullmatch(r'[0-9a-f]{40}', source_sha), f'Invalid source_sha: {source_sha!r}'
+
+          publish = os.environ.get('INPUT_PUBLISH', 'false').strip().lower() == 'true'
+          base = 'repos/' + os.environ['GH_REPO']
+
+          def get(path):
+              return json.loads(subprocess.check_output(['gh', 'api', path]))
+
+          release_id = (os.environ.get('INPUT_RELEASE_ID') or '').strip()
+          if release_id:
+              assert re.fullmatch(r'[0-9]+', release_id), f'Invalid release_id: {release_id!r}'
+              release = get(f'{base}/releases/{release_id}')
+              assert release['tag_name'] == release_tag, (release['tag_name'], release_tag)
+              if publish:
+                  assert release['draft'] is True, f'Release {release_id} is not a draft'
+          else:
+              releases = get(f'{base}/releases?per_page=50')
+              drafts = [r for r in releases if r.get('draft') is True and r.get('tag_name') == release_tag]
+              if publish:
+                  assert len(drafts) == 1, f'Expected exactly 1 draft release for {release_tag}, found {len(drafts)}'
+                  release_id = str(drafts[0]['id'])
+              elif drafts:
+                  release_id = str(drafts[0]['id'])
+
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              out.write(f'app_version={APP_VERSION}\n')
+              out.write(f'release_tag={release_tag}\n')
+              out.write(f'release_id={release_id}\n')
+              out.write(f'seed_asset={seed_asset}\n')
+              out.write(f'seed_sha256={seed_sha256}\n')
+              out.write(f'source_sha={source_sha}\n')
+          print(f'Prepared {release_tag} (APP_VERSION={APP_VERSION}, release_id={release_id or "none"}, publish={publish})')
+          PY
+
+  build:
+    needs: [prepare]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-2025, platform: Windows-x64, arch: x64, edition: NoAudio}
+          - {runner: windows-2025, platform: Windows-x64, arch: x64, edition: WithAudio}
+          - {runner: macos-15, platform: macOS-arm64, arch: arm64, edition: NoAudio}
+          - {runner: macos-15, platform: macOS-arm64, arch: arm64, edition: WithAudio}
+          - {runner: macos-15-intel, platform: macOS-x86_64, arch: x86_64, edition: NoAudio}
+          - {runner: macos-15-intel, platform: macOS-x86_64, arch: x86_64, edition: WithAudio}
+    name: ${{ matrix.platform }}-${{ matrix.edition }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12.10'
+          architecture: ${{ matrix.arch == 'arm64' && 'arm64' || 'x64' }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Install Windows build requirements
+        if: startsWith(matrix.platform, 'Windows')
+        run: python -m pip install -r packaging/requirements-build.txt playwright==1.56.0
+      - name: Install Mac build requirements
+        if: startsWith(matrix.platform, 'macOS')
+        run: python -m pip install -r packaging/requirements-macos.txt playwright==1.56.0
+      - name: Install WebKit
+        if: startsWith(matrix.platform, 'macOS')
+        run: python -m playwright install webkit
+      - name: Fetch audio and legacy upgrade fixture
+        run: python packaging/fetch_release_data.py
+      - name: Fetch public question bank
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CET_RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+          CET_SEED_ASSET: ${{ needs.prepare.outputs.seed_asset }}
+        run: python packaging/fetch_build_seed.py
+      - name: Audit and install public question bank
+        env:
+          CET_SEED_ASSET: ${{ needs.prepare.outputs.seed_asset }}
+          CET_SEED_SHA256: ${{ needs.prepare.outputs.seed_sha256 }}
+        run: |
+          python packaging/install_build_seed.py
+          python -X utf8 scripts/compact_db.py seed/cet6.db
+          python packaging/audit_release_seed.py seed/cet6.db
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Install Windows Electron desktop runtime
+        if: startsWith(matrix.platform, 'Windows')
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+      - name: Backend regression checks
+        run: |
+          python tests/test_backend_regressions.py
+          python tests/test_ielts_toefl_packs.py
+          python tests/test_updates.py
+      - name: Build Windows package
+        if: startsWith(matrix.platform, 'Windows')
+        run: |
+          python packaging/build_windows.py --edition ${{ matrix.edition }}
+          python packaging/package_windows.py --edition ${{ matrix.edition }}
+      - name: Build Mac package
+        if: startsWith(matrix.platform, 'macOS')
+        run: python packaging/build_macos.py --arch ${{ matrix.arch }} --edition ${{ matrix.edition }}
+      - name: Verify package on target OS
+        run: python tests/test_release.py --platform ${{ matrix.platform }} --edition ${{ matrix.edition }} --version ${{ needs.prepare.outputs.app_version }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.platform }}-${{ matrix.edition }}
+          path: release-assets/*
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    name: Publish verified release
+    needs: [prepare, build]
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.run_id }}
+      SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+      APP_VERSION: ${{ needs.prepare.outputs.app_version }}
+      RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+      RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+      SEED_ASSET: ${{ needs.prepare.outputs.seed_asset }}
+      SEED_SHA256: ${{ needs.prepare.outputs.seed_sha256 }}
+      RELEASE_NOTES_INPUT: ${{ inputs.release_notes }}
+    steps:
+      - name: Verify draft release and identifiers
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          base = 'repos/' + os.environ['GH_REPO']
+          assert re.fullmatch(r'[0-9]+', os.environ['RUN_ID'])
+          assert re.fullmatch(r'[0-9]+', os.environ['RELEASE_ID'])
+          assert re.fullmatch(r'[0-9a-f]{40}', os.environ['SOURCE_SHA'])
+          assert re.fullmatch(r'[0-9a-f]{64}', os.environ['SEED_SHA256'])
+          assert os.environ['RELEASE_TAG'] == 'v' + os.environ['APP_VERSION']
+
+          def get(path):
+              return json.loads(subprocess.check_output(['gh', 'api', path]))
+
+          release = get(base + '/releases/' + os.environ['RELEASE_ID'])
+          assert release['draft'] is True and release['tag_name'] == os.environ['RELEASE_TAG']
+          PY
+      - name: Download six verified builds
+        run: |
+          for platform in Windows-x64 macOS-arm64 macOS-x86_64; do
+            for edition in NoAudio WithAudio; do
+              name="$platform-$edition"
+              gh run download "$RUN_ID" -n "$name" -D "assets/$name"
+            done
+          done
+      - name: Recheck build reports, hashes and size; write release notes
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import shutil
+          import textwrap
+          from pathlib import Path
+
+          app_version = os.environ['APP_VERSION']
+          release_tag = os.environ['RELEASE_TAG']
+          out = Path('release')
+          out.mkdir()
+          manifest = []
+          reports = {}
+          required_checks = [
+              'kaoyan question rendered',
+              'kaoyan PDF download link',
+              'Linux Do link on page',
+              'answer survives restart',
+              'legacy progress retained',
+              'legacy custom analysis retained',
+              'legacy gains kaoyan papers',
+              'upgrade backup created',
+          ]
+          for platform in ['Windows-x64', 'macOS-arm64', 'macOS-x86_64']:
+              for edition in ['NoAudio', 'WithAudio']:
+                  name = f'{platform}-{edition}'
+                  p = Path('assets') / name
+                  report = json.loads((p / f'verification-{name}.json').read_text(encoding='utf-8'))
+                  build = json.loads((p / f'build-{name}.json').read_text(encoding='utf-8'))
+                  assert report['passed'] and report['platform'] == platform and report['edition'] == edition
+                  assert report.get('version', app_version) == app_version
+                  assert build['version'] == app_version and build['edition'] == edition
+                  for item in required_checks:
+                      assert item in report['checks'], (name, item)
+                  assert (
+                      'no-audio edition explains absence' if edition == 'NoAudio' else 'browser can seek audio'
+                  ) in report['checks']
+                  archive = p / f'CET-Practice-v{app_version}-{name}.zip'
+                  with archive.open('rb') as f:
+                      digest = hashlib.file_digest(f, 'sha256').hexdigest()
+                  assert digest == build['sha256'] and archive.stat().st_size == build['bytes'] < 2 * 1024**3
+                  shutil.copy2(archive, out / archive.name)
+                  manifest.append({'name': archive.name, 'bytes': archive.stat().st_size, 'sha256': digest})
+                  reports[name] = len(report['checks'])
+
+          (out / 'SHA256SUMS.txt').write_text(
+              ''.join(f"{a['sha256']}  {a['name']}\n" for a in manifest),
+              encoding='utf-8',
+          )
+          (out / 'manifest.json').write_text(
+              json.dumps({
+                  'version': app_version,
+                  'tag': release_tag,
+                  'source_sha': os.environ['SOURCE_SHA'],
+                  'build_run': os.environ['RUN_ID'],
+                  'assets': manifest,
+                  'checks': reports,
+              }, indent=2),
+              encoding='utf-8',
+          )
+          custom_notes = os.environ.get('RELEASE_NOTES_INPUT', '').strip()
+          if custom_notes:
+              notes = custom_notes + '\n'
+          else:
+              notes = textwrap.dedent(f'''\
+                  英语研习室 {release_tag}
+
+                  - 支持考研、四级、六级切换，保留错题、收藏、笔记、划词统计及练习进度。
+                  - 每个平台提供 `WithAudio`（附带四六级听力）和 `NoAudio`（无音频，保留听力题目及解析）两版。
+
+                  Windows 下载 `Windows-x64`；Mac M 系列下载 `macOS-arm64`，Intel 选择 `macOS-x86_64`。完整解压后启动，无需安装 Python 或 Node.js。Mac 要求 macOS 14 及以上，应用未经过 Apple 公证，首次打开请参考仓库中的 Mac 使用说明。
+
+                  Windows 升级请解压到新目录，再通过「备份与恢复」迁移记录。Mac 替换应用前请先备份；原记录位于 `~/Library/Application Support/CET-Practice/data`。四六级原 PDF 可选用 v1.1.0 Optional-PDF 补充包。
+
+                  发布题库不包含个人练习记录；第三方参考答案可能存在来源分歧。感谢 [Linux Do 社区](https://linux.do/)。
+              ''')
+          notes += '\n各平台验证通过：' + ', '.join(f'{n} {count} 项' for n, count in reports.items()) + '。\n\n附件大小：\n'
+          notes += ''.join(f"- {a['name']}：{a['bytes'] / 1024**2:.2f} MiB\n" for a in manifest)
+          (out / 'release-notes.md').write_text(notes, encoding='utf-8')
+          PY
+      - name: Upload and verify release assets
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import subprocess
+          import urllib.parse
+          from pathlib import Path
+
+          base = 'repos/' + os.environ['GH_REPO']
+          ep = base + '/releases/' + os.environ['RELEASE_ID']
+          release_tag = os.environ['RELEASE_TAG']
+          seed_asset = os.environ['SEED_ASSET']
+          seed_sha256 = os.environ['SEED_SHA256']
+
+          def get(path):
+              return json.loads(subprocess.check_output(['gh', 'api', path]))
+
+          def patch(data):
+              subprocess.run(
+                  ['gh', 'api', '--method', 'PATCH', ep, '--input', '-'],
+                  input=json.dumps(data),
+                  text=True,
+                  check=True,
+                  stdout=subprocess.DEVNULL,
+              )
+
+          release = get(ep)
+          assert release['draft'] is True and release['tag_name'] == release_tag
+          patch({'tag_name': release_tag, 'target_commitish': os.environ['SOURCE_SHA']})
+          paths = [*sorted(Path('release').glob('*.zip')), Path('release/SHA256SUMS.txt')]
+          assert len(paths) == 7, [p.name for p in paths]
+
+          for path in paths:
+              with path.open('rb') as f:
+                  digest = 'sha256:' + hashlib.file_digest(f, 'sha256').hexdigest()
+              asset = next((a for a in get(ep)['assets'] if a['name'] == path.name), None)
+              if asset and asset['size'] == path.stat().st_size and asset.get('digest') == digest:
+                  continue
+              if asset:
+                  subprocess.run(
+                      ['gh', 'api', '--method', 'DELETE', base + '/releases/assets/' + str(asset['id'])],
+                      check=True,
+                  )
+              result = subprocess.run(['gh', 'release', 'upload', release_tag, str(path)])
+              if result.returncode:
+                  # The GitHub CLI may not resolve draft tags, although the release ID is accessible.
+                  url = release['upload_url'].split('{')[0] + '?name=' + urllib.parse.quote(path.name)
+                  subprocess.run(
+                      ['gh', 'api', '--method', 'POST', url, '-H', 'Content-Type: application/octet-stream',
+                       '--input', str(path)],
+                      check=True,
+                      stdout=subprocess.DEVNULL,
+                  )
+
+          release = get(ep)
+          for path in paths:
+              asset = next(a for a in release['assets'] if a['name'] == path.name)
+              with path.open('rb') as f:
+                  expected_digest = 'sha256:' + hashlib.file_digest(f, 'sha256').hexdigest()
+              assert asset['size'] == path.stat().st_size and asset['digest'] == expected_digest
+
+          seed = next((a for a in release['assets'] if a['name'] == seed_asset), None)
+          if seed:
+              assert seed['digest'] == 'sha256:' + seed_sha256, (seed['digest'], seed_sha256)
+              subprocess.run(
+                  ['gh', 'api', '--method', 'DELETE', base + '/releases/assets/' + str(seed['id'])],
+                  check=True,
+              )
+
+          assert {a['name'] for a in get(ep)['assets']} == {p.name for p in paths}
+          patch({
+              'tag_name': release_tag,
+              'draft': False,
+              'make_latest': 'true',
+              'body': Path('release/release-notes.md').read_text(encoding='utf-8'),
+          })
+          print(f'Published {release_tag} after asset SHA-256 verification')
+          PY
+      - name: Keep publication evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ needs.prepare.outputs.release_tag }}-publication-evidence
+          path: |
+            release/*.json
+            release/*.txt
+            release/*.md
+          retention-days: 30
+          if-no-files-found: warn

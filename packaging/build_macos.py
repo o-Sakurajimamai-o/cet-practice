@@ -13,7 +13,8 @@ from pathlib import Path
 from fetch_release_data import verify_seed
 
 PROJECT = Path(__file__).resolve().parents[1]
-VERSION = '1.5.0'
+sys.path.insert(0, str(PROJECT / 'backend'))
+from app.version import APP_VERSION as VERSION, BRAND_NAME
 
 
 def build(arch, edition):
@@ -31,6 +32,7 @@ def build(arch, edition):
                '--paths', str(PROJECT / 'packaging'),
                '--add-data', f'{PROJECT / "frontend/dist"}:frontend/dist',
                '--add-data', f'{PROJECT / "seed"}:seed',
+               '--add-data', f'{PROJECT / "backend/app/data"}:app/data',
                '--add-data', f'{PROJECT / "third_party_licenses"}:third_party_licenses',
                '--add-data', f'{PROJECT / "THIRD_PARTY_NOTICES.md"}:.',
                '--add-data', f'{PROJECT / "LICENSE-NOTICE.md"}:.',
@@ -46,13 +48,13 @@ def build(arch, edition):
     app = PROJECT / 'dist/CET-Practice.app'
     info_path = app / 'Contents/Info.plist'
     info = plistlib.loads(info_path.read_bytes())
-    info.update(CFBundleDisplayName='四六级研习室', CFBundleShortVersionString=VERSION,
+    info.update(CFBundleDisplayName=BRAND_NAME, CFBundleShortVersionString=VERSION,
                 CFBundleVersion=VERSION, LSMinimumSystemVersion='14.0', LSUIElement=True,
                 NSHighResolutionCapable=True)
     info_path.write_bytes(plistlib.dumps(info))
     # Include the actual macOS-only dependency notices and resolved build versions.
     licenses = app / 'Contents/Resources/third_party_licenses'
-    for name in ['pyobjc-core', 'pyobjc-framework-Cocoa']:
+    for name in ['pyobjc-core', 'pyobjc-framework-Cocoa', 'certifi']:
         distribution = importlib.metadata.distribution(name)
         for file in distribution.files or []:
             if 'license' in str(file).lower() or 'copying' in str(file).lower():
@@ -74,14 +76,14 @@ def build(arch, edition):
     for name in ['THIRD_PARTY_NOTICES.md', 'LICENSE-NOTICE.md']:
         shutil.copy2(PROJECT / name, package / name)
     stop = package / '停止.command'
-    stop.write_text('''#!/bin/sh
+    stop.write_text(f'''#!/bin/sh
 cd "$(dirname "$0")" || exit 1
 for app in "./CET-Practice.app" "$HOME/Applications/CET-Practice.app" "/Applications/CET-Practice.app"; do
     if [ -x "$app/Contents/MacOS/CET-Practice" ]; then
         exec "$app/Contents/MacOS/CET-Practice" --stop
     fi
 done
-printf '%s\\n' '未找到 CET-Practice.app，请使用菜单栏「四六级」退出。'
+printf '%s\\n' '未找到 CET-Practice.app，请使用菜单栏「{BRAND_NAME}」退出。'
 exit 1
 ''', encoding='utf-8')
     stop.chmod(0o755)

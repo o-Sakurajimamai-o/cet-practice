@@ -1,36 +1,43 @@
 """Exercise the actual Windows/macOS ZIP and isolated upgrade on the target OS."""
 import argparse
+from contextlib import closing
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
-import socket
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
-from urllib.parse import quote
-from urllib.request import build_opener, ProxyHandler, Request
 from urllib.error import HTTPError
+from urllib.parse import quote
+from urllib.request import ProxyHandler, Request, build_opener
 import zipfile
 
 BASE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BASE / 'backend'))
+from app.version import APP_VERSION
+
 parser = argparse.ArgumentParser()
 parser.add_argument('--platform', choices=['Windows-x64', 'macOS-arm64', 'macOS-x86_64'], required=True)
 parser.add_argument('--edition', choices=['NoAudio', 'WithAudio'], required=True)
+parser.add_argument('--version', default=APP_VERSION)
 args = parser.parse_args()
+version = args.version
 name = f'{args.platform}-{args.edition}'
-archive = BASE / f'release-assets/CET-Practice-v1.4.0-{name}.zip'
+archive = BASE / f'release-assets/CET-Practice-v{version}-{name}.zip'
 report = BASE / f'release-assets/verification-{name}.json'
 opener = build_opener(ProxyHandler({}))
 checks = []
 
 
-def check(name, value):
+def check(check_name, value):
     if not value:
-        raise AssertionError(name)
-    checks.append(name)
-    print('PASS', name, flush=True)
+        raise AssertionError(check_name)
+    checks.append(check_name)
+    print('PASS', check_name, flush=True)
 
 
 def call(port, path, method='GET', body=None, headers=None):
@@ -72,13 +79,17 @@ try:
             resources = home / 'Contents/Resources/resources'
             subprocess.run(['codesign', '--verify', '--deep', '--strict', str(home)], check=True)
             check('macOS app signature', True)
-        from contextlib import closing
+            info = plistlib.loads((home / 'Contents/Info.plist').read_bytes())
+            check('macOS Info.plist version', info.get('CFBundleShortVersionString') == version)
         with closing(sqlite3.connect(seed)) as db:
             for table in ('sessions', 'wrong_book', 'favorites', 'notes', 'text_marks', 'manual_fixes', 'meta'):
                 check('empty personal table ' + table, db.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0] == 0)
             check('public seed integrity', db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok')
             rows = db.execute("SELECT paper_key,audio_path FROM papers WHERE coalesce(audio_path,'')!=''").fetchall()
-            uid, paper_key, answer, pdf = db.execute("SELECT uid,paper_key,answer,source_file FROM questions WHERE qtype='mcq' AND answer IS NOT NULL AND source_file IS NOT NULL ORDER BY uid LIMIT 1").fetchone()
+            uid, paper_key, answer, pdf = db.execute(
+                "SELECT uid,paper_key,answer,source_file FROM questions "
+                "WHERE qtype='mcq' AND answer IS NOT NULL AND source_file IS NOT NULL ORDER BY uid LIMIT 1"
+            ).fetchone()
         check('audio edition contents', len(list(resources.rglob('*.m4a'))) == (76 if args.edition == 'WithAudio' else 0))
         env = {k: v for k, v in os.environ.items() if not k.startswith(('CET', 'PYTHON', 'DYLD'))}
         env['CET_PRACTICE_USER_DIR'] = str(user)
@@ -112,8 +123,12 @@ try:
 
         port = start()
         check('frontend served', b'id="root"' in call(port, '/')[1])
+        check('offline dictionary', api(port, '/api/dict?q=substantial')['found'])
+        check('update endpoint requires local origin', call(port, '/api/updates/check', 'POST')[0] == 403)
+        if os.name == 'nt':
+            check('Windows update helper', (home / '_internal/CET-Updater.exe').is_file())
         health = api(port, '/api/health')
-        check('version and edition', health['version'] == '1.4.0' and health['audio_edition'] == args.edition)
+        check('version and edition', health['version'] == version and health['audio_edition'] == args.edition)
         for exam, count in [('cet4', 46), ('cet6', 76), ('kaoyan', 46)]:
             check(exam + ' papers', len(api(port, '/api/papers?exam=' + exam)['papers']) == count)
         check('unauthorized shutdown rejected', call(port, '/api/local/shutdown', 'POST')[0] == 403)
@@ -179,14 +194,33 @@ try:
             check('upgraded DB integrity', db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok')
         check('upgrade backup created', len(list((user / 'data/backups').glob('before-bank-*.db'))) == 1)
         stop()
+        if os.name == 'nt':
+            smoke = root / 'smoke.json'
+            env.update(CET_SMOKE_OUT=str(smoke), CET_PRACTICE_USER_DIR=str(root / 'desktop-test'))
+            subprocess.run([str(home / '英语研习室.exe'), '--smoke-test'], cwd=root, env=env,
+                           timeout=100, check=True, stdout=log, stderr=log, creationflags=flags)
+            result = json.loads(smoke.read_text(encoding='utf-8'))
+            check('Windows desktop opens', result['isDesktop'] and result['healthOk'] and result['version'] == version)
+            check('desktop settings and dictionary', result['hasSettingsPage'] and result['dictHitFound'])
         log.close()
         print('all checks passed:', len(checks))
-    report.write_text(json.dumps({'passed': True, 'checks': checks, 'platform': args.platform, 'edition': args.edition}, indent=2), encoding='utf-8')
+    report.write_text(json.dumps({
+        'passed': True,
+        'version': version,
+        'checks': checks,
+        'platform': args.platform,
+        'edition': args.edition,
+    }, indent=2), encoding='utf-8')
 except BaseException as exc:
     if process is not None and process.poll() is None:
         process.terminate()
         process.wait(timeout=20)
     if 'temp' in globals():
         shutil.rmtree(temp, ignore_errors=True)
-    report.write_text(json.dumps({'passed': False, 'checks': checks, 'error': str(exc)}, indent=2), encoding='utf-8')
+    report.write_text(json.dumps({
+        'passed': False,
+        'version': version,
+        'checks': checks,
+        'error': str(exc),
+    }, indent=2), encoding='utf-8')
     raise

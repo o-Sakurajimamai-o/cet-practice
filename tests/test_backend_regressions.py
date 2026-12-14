@@ -451,6 +451,380 @@ class BackendRegressions(unittest.TestCase):
         with self.assertRaises(api.HTTPException):
             api._safe_source_path("../private.pdf")
 
+    def test_post_submit_drafts_cet_and_kaoyan_round_trip(self):
+        # CET full session: objective (wrong + correct) + essay + translation
+        cet_paper = dict(self.conn.execute(
+            "SELECT p.* FROM papers p "
+            "WHERE p.exam_type IN ('cet4','cet6') "
+            "AND EXISTS (SELECT 1 FROM questions q WHERE q.paper_id=p.id AND q.qtype='essay') "
+            "AND EXISTS (SELECT 1 FROM questions q WHERE q.paper_id=p.id AND q.qtype='translation') "
+            "AND EXISTS (SELECT 1 FROM questions q WHERE q.paper_id=p.id AND q.qtype='mcq' AND q.answer IS NOT NULL) "
+            "ORDER BY p.id LIMIT 1"
+        ).fetchone())
+        cet_mcqs = [dict(r) for r in self.conn.execute(
+            "SELECT * FROM questions WHERE paper_id=? AND qtype='mcq' AND answer IS NOT NULL ORDER BY id LIMIT 2",
+            (cet_paper["id"],),
+        )]
+        cet_essay = dict(self.conn.execute(
+            "SELECT * FROM questions WHERE paper_id=? AND qtype='essay' ORDER BY id LIMIT 1",
+            (cet_paper["id"],),
+        ).fetchone())
+        cet_trans = dict(self.conn.execute(
+            "SELECT * FROM questions WHERE paper_id=? AND qtype='translation' ORDER BY id LIMIT 1",
+            (cet_paper["id"],),
+        ).fetchone())
+        cet_wrong = next(o["key"] for o in json.loads(cet_mcqs[1]["options_json"]) if o["key"] != cet_mcqs[1]["answer"])
+
+        sid = self.ok("POST", f"/api/sessions?paper_key={cet_paper['paper_key']}")["session_id"]
+        # Unsubmitted session must be rejected by /drafts
+        self.assertEqual(
+            self.request("PUT", f"/api/sessions/{sid}/drafts", {"drafts": {cet_essay["uid"]: "too early"}})[0],
+            400,
+        )
+        self.save(sid, {
+            cet_mcqs[0]["uid"]: cet_mcqs[0]["answer"],
+            cet_mcqs[1]["uid"]: cet_wrong,
+            cet_essay["uid"]: "Initial CET essay",
+        })
+        submitted_result = self.ok("POST", f"/api/sessions/{sid}/submit")["result"]
+        submitted_at = self.ok("GET", f"/api/sessions/{sid}")["session"]["submitted_at"]
+        wrong_before = self.ok("GET", "/api/review/wrong")["wrong"]
+
+        # Existing PUT/POST /api/sessions/{sid} still strictly rejects submitted sessions
+        self.assertEqual(self.request("PUT", f"/api/sessions/{sid}", {"answers": {cet_essay["uid"]: "nope"}})[0], 400)
+        self.assertEqual(self.request("POST", f"/api/sessions/{sid}", {"answers": {cet_essay["uid"]: "nope"}})[0], 400)
+
+        # PUT + POST /api/sessions/{sid}/drafts succeed for essay & translation
+        r1 = self.ok("PUT", f"/api/sessions/{sid}/drafts", {
+            "drafts": {cet_essay["uid"]: "Revised CET essay\nLine 2"},
+            "client_id": "tab-cet", "client_revision": 2,
+        })
+        self.assertEqual((r1["ok"], r1["saved"]), (True, 1))
+        r2 = self.ok("POST", f"/api/sessions/{sid}/drafts", {
+            "drafts": {cet_trans["uid"]: "CET translation draft"},
+            "client_id": "tab-cet", "client_revision": 3,
+        })
+        self.assertEqual((r2["ok"], r2["saved"]), (True, 1))
+        self.assertGreater(r2["state_revision"], r1["state_revision"])
+
+        # Stale client_revision is ignored without overwriting newer draft
+        stale = self.ok("PUT", f"/api/sessions/{sid}/drafts", {
+            "drafts": {cet_trans["uid"]: "stale overwrite"},
+            "client_id": "tab-cet", "client_revision": 2,
+        })
+        self.assertTrue(stale.get("ignored"))
+
+        # Verify persistence in both GET /api/sessions/{sid} and GET /api/sessions/{sid}/result
+        sess_data = self.ok("GET", f"/api/sessions/{sid}")["session"]
+        res_data = self.ok("GET", f"/api/sessions/{sid}/result")
+        self.assertEqual(sess_data["answers"][cet_essay["uid"]], "Revised CET essay\nLine 2")
+        self.assertEqual(sess_data["answers"][cet_trans["uid"]], "CET translation draft")
+        self.assertEqual(sess_data["result"]["detail"][cet_essay["uid"]]["text"], "Revised CET essay\nLine 2")
+        self.assertEqual(res_data["detail"][cet_trans["uid"]]["text"], "CET translation draft")
+        self.assertEqual(sess_data["submitted_at"], submitted_at)
+        for field in ("correct", "wrong", "unanswered", "no_key", "accuracy", "per_section"):
+            self.assertEqual(res_data[field], submitted_result[field])
+        self.assertEqual(res_data["detail"][cet_mcqs[0]["uid"]], submitted_result["detail"][cet_mcqs[0]["uid"]])
+        self.assertEqual(res_data["detail"][cet_mcqs[1]["uid"]], submitted_result["detail"][cet_mcqs[1]["uid"]])
+        self.assertEqual(self.ok("GET", "/api/review/wrong")["wrong"], wrong_before)
+
+        # Clearing a draft to "" removes it from answers and blanks detail[uid].text
+        self.ok("PUT", f"/api/sessions/{sid}/drafts", {"drafts": {cet_essay["uid"]: ""}})
+        after_clear = self.ok("GET", f"/api/sessions/{sid}")["session"]
+        self.assertNotIn(cet_essay["uid"], after_clear["answers"])
+        self.assertEqual(after_clear["result"]["detail"][cet_essay["uid"]]["text"], "")
+        self.assertEqual(self.ok("GET", f"/api/sessions/{sid}/result")["detail"][cet_essay["uid"]]["text"], "")
+
+        # Empty drafts dict is a safe no-op
+        noop = self.ok("PUT", f"/api/sessions/{sid}/drafts", {"drafts": {}})
+        self.assertEqual(noop["saved"], 0)
+
+        # Rejections (HTTP 400): objective uid, out-of-scope uid, partial version fields
+        other_paper_q = self.conn.execute(
+            "SELECT uid FROM questions WHERE paper_id!=? LIMIT 1", (cet_paper["id"],)
+        ).fetchone()["uid"]
+        for payload in (
+            {"drafts": {cet_mcqs[0]["uid"]: "A"}},
+            {"drafts": {other_paper_q: "out of scope"}},
+            {"drafts": {cet_trans["uid"]: "bad version"}, "client_id": "only-id"},
+            {"drafts": {cet_trans["uid"]: "bad version"}, "client_revision": 1},
+        ):
+            with self.subTest(payload=payload):
+                self.assertEqual(self.request("PUT", f"/api/sessions/{sid}/drafts", payload)[0], 400)
+
+        # Kaoyan full session (year >= 2005 with objective score): essay & translation drafts + backup round-trip
+        ky_paper = dict(self.conn.execute(
+            "SELECT p.* FROM papers p "
+            "WHERE p.exam_type='kaoyan' AND p.year>=2005 "
+            "AND EXISTS (SELECT 1 FROM questions q WHERE q.paper_id=p.id AND q.qtype='essay') "
+            "AND EXISTS (SELECT 1 FROM questions q WHERE q.paper_id=p.id AND q.qtype='translation') "
+            "AND EXISTS (SELECT 1 FROM questions q WHERE q.paper_id=p.id AND q.section='cloze' AND q.answer IS NOT NULL) "
+            "ORDER BY p.year DESC, p.id LIMIT 1"
+        ).fetchone())
+        ky_obj = dict(self.conn.execute(
+            "SELECT * FROM questions WHERE paper_id=? AND section='cloze' AND answer IS NOT NULL ORDER BY q_no LIMIT 1",
+            (ky_paper["id"],),
+        ).fetchone())
+        ky_essay = dict(self.conn.execute(
+            "SELECT * FROM questions WHERE paper_id=? AND qtype='essay' ORDER BY q_no LIMIT 1",
+            (ky_paper["id"],),
+        ).fetchone())
+        ky_trans = dict(self.conn.execute(
+            "SELECT * FROM questions WHERE paper_id=? AND qtype='translation' ORDER BY q_no LIMIT 1",
+            (ky_paper["id"],),
+        ).fetchone())
+
+        ksid = self.ok("POST", f"/api/sessions?paper_key={ky_paper['paper_key']}")["session_id"]
+        self.save(ksid, {ky_obj["uid"]: ky_obj["answer"]})
+        ky_res_before = self.ok("POST", f"/api/sessions/{ksid}/submit")["result"]
+        self.ok("PUT", f"/api/sessions/{ksid}/drafts", {"drafts": {ky_essay["uid"]: "Kaoyan essay v1"}})
+        self.ok("POST", f"/api/sessions/{ksid}/drafts", {"drafts": {ky_trans["uid"]: "Kaoyan translation v1"}})
+        ky_res_after = self.ok("GET", f"/api/sessions/{ksid}/result")
+        self.assertEqual(ky_res_after["score"], ky_res_before["score"])
+        self.assertEqual(ky_res_after["detail"][ky_essay["uid"]]["text"], "Kaoyan essay v1")
+        self.assertEqual(ky_res_after["detail"][ky_trans["uid"]]["text"], "Kaoyan translation v1")
+        self.assertEqual(
+            self.request("PUT", f"/api/sessions/{ksid}/drafts", {"drafts": {ky_obj["uid"]: "B"}})[0],
+            400,
+        )
+
+        # Backup export + replace import round-trip preserves post-submit drafts
+        exported = self.export()
+        self.restore(exported, merge=False)
+        restored_cet = self.ok("GET", f"/api/sessions/{sid}")["session"]
+        self.assertNotIn(cet_essay["uid"], restored_cet["answers"])
+        self.assertEqual(restored_cet["answers"][cet_trans["uid"]], "CET translation draft")
+        self.assertEqual(restored_cet["result"]["detail"][cet_trans["uid"]]["text"], "CET translation draft")
+        restored_ky = self.ok("GET", f"/api/sessions/{ksid}")["session"]
+        self.assertEqual(restored_ky["answers"][ky_essay["uid"]], "Kaoyan essay v1")
+        self.assertEqual(restored_ky["answers"][ky_trans["uid"]], "Kaoyan translation v1")
+        self.assertEqual(restored_ky["result"]["score"], ky_res_before["score"])
+
+    def test_bulk_list_papers_edge_cases(self):
+        # Empty filter short-circuit
+        empty = self.ok("GET", "/api/papers?year=1900")
+        self.assertEqual(empty["papers"], [])
+        self.assertIn("listening", empty["section_cn"])
+        empty_ky = self.ok("GET", "/api/papers?exam=kaoyan&year=1900")
+        self.assertEqual(empty_ky["papers"], [])
+        self.assertNotIn("listening", empty_ky["section_cn"])
+
+        # Pick a CET paper with both objective and essay questions
+        paper = dict(self.conn.execute(
+            "SELECT p.* FROM papers p WHERE p.exam_type='cet6' "
+            "AND EXISTS (SELECT 1 FROM questions q WHERE q.paper_id=p.id AND q.qtype='essay') "
+            "AND EXISTS (SELECT 1 FROM questions q WHERE q.paper_id=p.id AND q.qtype='mcq' AND q.answer IS NOT NULL) "
+            "ORDER BY p.id LIMIT 1"
+        ).fetchone())
+        mcq = dict(self.conn.execute(
+            "SELECT * FROM questions WHERE paper_id=? AND qtype='mcq' AND answer IS NOT NULL ORDER BY id LIMIT 1",
+            (paper["id"],),
+        ).fetchone())
+        essay = dict(self.conn.execute(
+            "SELECT * FROM questions WHERE paper_id=? AND qtype='essay' ORDER BY id LIMIT 1",
+            (paper["id"],),
+        ).fetchone())
+
+        def find_paper(query=""):
+            data = self.ok("GET", f"/api/papers{query}")
+            return next(p for p in data["papers"] if p["paper_key"] == paper["paper_key"])
+
+        # Initially not_started
+        p0 = find_paper("?exam=cet6")
+        self.assertEqual(p0["status"], "not_started")
+        self.assertIsNone(p0["active_session_id"])
+        self.assertIsNone(p0["last_submitted_session_id"])
+
+        # Submit first attempt -> status='done'
+        s1 = self.ok("POST", f"/api/sessions?paper_key={paper['paper_key']}")["session_id"]
+        self.save(s1, {mcq["uid"]: mcq["answer"]})
+        self.ok("POST", f"/api/sessions/{s1}/submit")
+        p_done = find_paper("?exam=cet6")
+        self.assertEqual(p_done["status"], "done")
+        self.assertIsNone(p_done["active_session_id"])
+        self.assertEqual(p_done["last_submitted_session_id"], s1)
+
+        # Restart creates an active empty session -> status='not_started' even with prior submission
+        s2 = self.ok("POST", f"/api/sessions/{s1}/restart")["session_id"]
+        p_empty_active = find_paper("?exam=cet6")
+        self.assertEqual(p_empty_active["status"], "not_started")
+        self.assertEqual(p_empty_active["active_session_id"], s2)
+        self.assertEqual(p_empty_active["active_answered"], 0)
+        self.assertEqual(p_empty_active["last_submitted_session_id"], s1)
+
+        # Subjective-only work in active session -> status='in_progress', active_answered=0
+        self.save(s2, {essay["uid"]: "Draft only"})
+        p_subj = find_paper("?exam=cet6")
+        self.assertEqual(p_subj["status"], "in_progress")
+        self.assertEqual(p_subj["active_answered"], 0)
+
+        # Adding objective answer -> status='in_progress', active_answered=1
+        self.save(s2, {mcq["uid"]: mcq["answer"]})
+        p_obj = find_paper("?exam=cet6")
+        self.assertEqual(p_obj["status"], "in_progress")
+        self.assertEqual(p_obj["active_answered"], 1)
+
+        # Section filter works properly
+        ky_list = self.ok("GET", "/api/papers?exam=kaoyan")
+        self.assertTrue(len(ky_list["papers"]) > 0)
+        self.assertEqual(ky_list["section_cn"]["cloze"], "完形填空")
+        ky_first = ky_list["papers"][0]
+        for key in ("track", "display_title", "coverage_note", "answer_check_counts"):
+            self.assertIn(key, ky_first)
+        self.assertEqual(self.ok("GET", "/api/papers?exam=kaoyan&section=listening")["papers"], [])
+
+        # Dynamic api.ROOT override affects has_audio
+        original_root = api.ROOT
+        self.addCleanup(setattr, api, "ROOT", original_root)
+        tmp_root = Path(self.case_dir.name) / "audio-root"
+        tmp_root.mkdir()
+        (tmp_root / "clip.m4a").write_bytes(b"audio")
+        self.conn.execute("UPDATE papers SET audio_path='clip.m4a' WHERE id=?", (paper["id"],))
+        self.conn.commit()
+        api.ROOT = tmp_root
+        self.assertTrue(find_paper("?exam=cet6")["has_audio"])
+        api.ROOT = Path(self.case_dir.name) / "empty-root"
+        api.ROOT.mkdir()
+        self.assertFalse(find_paper("?exam=cet6")["has_audio"])
+
+    def test_dynamic_pdf_root_and_lifespan_startup_shutdown(self):
+        # mac_menu.py contract: mutating api.PDF_ROOT at runtime changes /api/pdf resolution
+        original_pdf_root = api.PDF_ROOT
+        self.addCleanup(setattr, api, "PDF_ROOT", original_pdf_root)
+        pdf_dir = Path(self.case_dir.name) / "pdfs"
+        pdf_dir.mkdir()
+        (pdf_dir / "sample.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+        api.PDF_ROOT = pdf_dir
+        status, hdr, body = self.request("GET", "/api/pdf?path=sample.pdf")
+        self.assertEqual(status, 200)
+        self.assertEqual(hdr.get("content-type"), "application/pdf")
+        self.assertEqual(body, b"%PDF-1.4\n%%EOF\n")
+        api.PDF_ROOT = Path(self.case_dir.name) / "missing-pdfs"
+        api.PDF_ROOT.mkdir()
+        status_404, _, _ = self.request("GET", "/api/pdf?path=sample.pdf")
+        self.assertEqual(status_404, 404)
+
+        # ASGI lifespan runs startup() (including db.init_db() with new indexes) and shutdown cleanly
+        fresh_db = Path(self.case_dir.name) / "lifespan.sqlite3"
+        prev_db = db.DB_PATH
+        self.addCleanup(setattr, db, "DB_PATH", prev_db)
+        db.DB_PATH = fresh_db
+
+        async def run_lifespan():
+            incoming = iter([{"type": "lifespan.startup"}, {"type": "lifespan.shutdown"}])
+            outgoing = []
+
+            async def receive():
+                return next(incoming)
+
+            async def send(msg):
+                outgoing.append(msg)
+
+            await api.app({"type": "lifespan", "asgi": {"version": "3.0", "spec_version": "2.0"}}, receive, send)
+            return outgoing
+
+        events = asyncio.run(run_lifespan())
+        self.assertEqual([e["type"] for e in events], ["lifespan.startup.complete", "lifespan.shutdown.complete"])
+        self.assertTrue(fresh_db.is_file())
+        with closing(sqlite3.connect(fresh_db)) as check_conn:
+            indexes = {r[0] for r in check_conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        for expected_idx in (
+            "idx_session_key",
+            "idx_sessions_paper_mode",
+            "idx_sessions_submitted",
+            "idx_papers_exam_order",
+            "idx_q_paper_section_cover",
+            "idx_text_marks_paper_section",
+            "idx_text_marks_created",
+            "idx_wrong_book_order",
+            "idx_import_issues_paper",
+        ):
+            self.assertIn(expected_idx, indexes)
+
+    def test_settings_api_live_update(self):
+        from review_backend.routers import settings as settings_router
+
+        case_dir = WORK_PATH / "settings-api-case"
+        res_dir = case_dir / "custom-resources"
+        pdf_dir = case_dir / "custom-pdfs"
+        res_dir.mkdir(parents=True, exist_ok=True)
+        pdf_dir.mkdir(parents=True, exist_ok=True)
+        temp_settings = case_dir / "settings.json"
+        old_env = {k: os.environ.get(k) for k in ("CET_SETTINGS_PATH", "CET_RESOURCE_ROOT", "CET6_RESOURCE_ROOT", "CET_PDF_RESOURCE_ROOT", "CET_AUDIO_EDITION")}
+        old_root, old_pdf, old_ed = api.ROOT, api.PDF_ROOT, api.AUDIO_EDITION
+        try:
+            os.environ["CET_SETTINGS_PATH"] = str(temp_settings)
+            initial = settings_router.get_settings()
+            self.assertEqual(initial["app_version"], api.APP_VERSION)
+            self.assertEqual(initial["settings_path"], str(temp_settings.resolve()))
+
+            updated = settings_router.update_settings(
+                settings_router.UpdateSettings(
+                    resource_directory=str(res_dir),
+                    pdf_resource_directory=str(pdf_dir),
+                )
+            )
+            self.assertEqual(updated["resolved_resource_dir"], str(res_dir.resolve()))
+            self.assertEqual(updated["resolved_pdf_dir"], str(pdf_dir.resolve()))
+            self.assertEqual(api.ROOT, res_dir.resolve())
+            self.assertEqual(api.PDF_ROOT, pdf_dir.resolve())
+            self.assertEqual(api.AUDIO_EDITION, "WithAudio")
+            saved_json = json.loads(temp_settings.read_text(encoding="utf-8"))
+            self.assertEqual(saved_json["resource_directory"], str(res_dir))
+            self.assertEqual(saved_json["pdf_resource_directory"], str(pdf_dir))
+
+            cleared = settings_router.update_settings(
+                settings_router.UpdateSettings(pdf_resource_directory="")
+            )
+            self.assertEqual(cleared["resolved_pdf_dir"], "")
+            self.assertIsNone(api.PDF_ROOT)
+
+            with self.assertRaises(api.HTTPException) as ctx:
+                settings_router.update_settings(
+                    settings_router.UpdateSettings(resource_directory=str(case_dir / "does-not-exist"))
+                )
+            self.assertEqual(ctx.exception.status_code, 400)
+        finally:
+            api.ROOT, api.PDF_ROOT, api.AUDIO_EDITION = old_root, old_pdf, old_ed
+            for k, v in old_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_offline_corpus_dictionary(self):
+        from review_backend.routers import dictionary as dict_router
+
+        exact = dict_router.lookup_word("substantial")
+        self.assertTrue(exact["found"])
+        self.assertEqual(exact["word"], "substantial")
+        self.assertTrue(exact["meanings"])
+        self.assertTrue(set(exact["exams"]).issubset({"cet4", "cet6", "kaoyan"}))
+
+        trimmed = dict_router.lookup_word("  \"Abandoned,\" ")
+        self.assertTrue(trimmed["found"])
+        self.assertEqual(trimmed["word"], "abandoned")
+        self.assertTrue(trimmed["meanings"])
+
+        possessive = dict_router.lookup_word("company's")
+        self.assertTrue(possessive["found"])
+        self.assertEqual(possessive["word"], "company")
+
+        missing = dict_router.lookup_word("xyznotincorpusword")
+        self.assertFalse(missing["found"])
+        self.assertIn("四六级", missing["reason"])
+
+        sug = dict_router.suggest_words("unprec", 5)
+        self.assertTrue(any(item["word"].startswith("unprec") for item in sug["suggestions"]))
+
+        batch = dict_router.batch_lookup(
+            dict_router.BatchLookupRequest(words=["substantial", "SUBSTANTIAL.", "abandoned", "xyznotincorpusword"])
+        )
+        self.assertIn("substantial", batch["items"])
+        self.assertTrue(batch["items"]["substantial"]["found"])
+        self.assertIn("abandoned", batch["items"])
+        self.assertFalse(batch["items"]["xyznotincorpusword"]["found"])
+
 
 if __name__ == "__main__":
     print(f"Backend source: {CODE}\nTemporary database root: {WORK_PATH}", flush=True)

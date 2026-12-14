@@ -53,7 +53,15 @@ _PICTURE = re.compile(r"\b(?:pictures?|drawings?|cartoons?|photos?|photographs?)
 def exam_of_key(key: str | None) -> str:
     """Exam of a paper key or uid; mirrors the orphan-mark SQL fallback in main.py."""
     key = key or ""
-    return "cet4" if key.startswith("cet4-") else "kaoyan" if "-kaoyan-" in key else "cet6"
+    if key.startswith("cet4-"):
+        return "cet4"
+    if key.startswith("ielts-"):
+        return "ielts"
+    if key.startswith("toefl-"):
+        return "toefl"
+    if "-kaoyan-" in key:
+        return "kaoyan"
+    return "cet6"
 
 
 def track(paper_key: str | None, set_no: int | None = None) -> str:

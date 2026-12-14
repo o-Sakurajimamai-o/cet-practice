@@ -8,7 +8,8 @@ from pathlib import Path
 import sqlite3
 import uuid
 
-VERSION = "1.4.0"
+from .version import BANK_VERSION as VERSION
+
 PRIVATE_TABLES = ("sessions", "wrong_book", "favorites", "notes", "text_marks", "manual_fixes")
 
 
@@ -110,4 +111,6 @@ def upgrade_from_seed(database: Path, seed: Path, *, fresh: bool = False) -> boo
             conn.execute("INSERT INTO meta(key,value) VALUES('public_seed_sha256',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (digest,))
             conn.execute("INSERT INTO meta(key,value) VALUES('question_bank_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (VERSION,))
             conn.commit()
+            if not fresh:
+                conn.execute("VACUUM")
             return True

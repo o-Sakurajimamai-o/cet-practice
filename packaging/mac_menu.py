@@ -62,10 +62,10 @@ def run_menu(server, sock, port, user_root, settings_path, settings):
     controller = PracticeMenu.alloc().init()
     application.setDelegate_(controller)
     status = NSStatusBar.systemStatusBar().statusItemWithLength_(NSVariableStatusItemLength)
-    status.button().setTitle_('四六级')
+    status.button().setTitle_('英语研习室')
     menu = NSMenu.alloc().init()
     for title, action in [('打开练习网页', 'openPractice:'), ('打开数据目录', 'openData:'),
-                          ('选择原 PDF 文件夹…', 'choosePDF:'), ('退出四六级研习室', 'quitPractice:')]:
+                          ('选择原 PDF 文件夹…', 'choosePDF:'), ('退出英语研习室', 'quitPractice:')]:
         item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(title, action, '')
         item.setTarget_(controller)
         menu.addItem_(item)

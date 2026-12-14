@@ -1,0 +1,61 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Install and build frontend
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+  backend:
+    name: Backend regressions and seed audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12.10'
+      - name: Install backend runtime dependencies
+        run: python -m pip install -r backend/requirements-runtime.txt
+      - name: Syntax check Python files
+        run: |
+          python - <<'PY'
+          import py_compile
+          from pathlib import Path
+
+          files = []
+          for folder in ('backend', 'packaging', 'scripts', 'tests'):
+              base = Path(folder)
+              if base.is_dir():
+                  files.extend(sorted(p for p in base.rglob('*.py') if 'venv' not in p.parts))
+          assert files, 'No Python files found to compile'
+          for path in files:
+              py_compile.compile(str(path), doraise=True)
+          print(f'py_compile passed for {len(files)} Python files')
+          PY
+      - name: Download and verify public release seed
+        run: |
+          python packaging/fetch_build_seed.py
+          python packaging/install_build_seed.py
+      - name: Run backend regression tests
+        run: |
+          python tests/test_backend_regressions.py
+          python tests/test_ielts_toefl_packs.py
+          python tests/test_updates.py

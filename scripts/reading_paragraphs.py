@@ -17,7 +17,7 @@ from pathlib import Path
 import pymupdf
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_ROOT = Path(os.environ.get('CET_RESOURCE_ROOT', ROOT.parent))
+SOURCE_ROOT = Path(os.environ.get('CET_RESOURCE_ROOT', ROOT / 'resources'))
 DEFAULT_DB = Path(os.environ.get('CET6_DB_PATH', ROOT / 'data' / 'cet6.db'))
 EXCLUDED = re.compile(r'^(Directions|Questions|\d+\.|[A-D]\))', re.I)
 
@@ -89,9 +89,10 @@ def main() -> int:
     counts = Counter()
     out = {}
     try:
+        # Kaoyan reading passages already store natural paragraphs; only CET4/CET6 need PDF indentation splits.
         rows = conn.execute("""SELECT p.paper_key, s.section, s.source_file, s.content_json
             FROM section_materials s JOIN papers p ON p.id=s.paper_id
-            WHERE s.section IN ('reading1', 'reading2')""").fetchall()
+            WHERE s.section IN ('reading1', 'reading2') AND p.exam_type!='kaoyan'""").fetchall()
         for key, section, source, raw in rows:
             name = f'{key}:{section}'
             try:

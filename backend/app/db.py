@@ -155,7 +155,7 @@ CREATE TABLE IF NOT EXISTS answer_checks (
     source_version TEXT NOT NULL     -- 合并脚本版本 + 证据登记表 sha256
 );
 -- 与 scripts/import_kaoyan_canonical.py 的建表语句完全相同：后端读取其 source_url，全新安装也需要这张表。
-CREATE TABLE IF NOT EXISTS kaoyan_canonical (paper_id INTEGER PRIMARY KEY REFERENCES papers(id), source_slug TEXT UNIQUE NOT NULL, category TEXT NOT NULL, source_url TEXT NOT NULL, sha256 TEXT NOT NULL, document_json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS kaoyan_canonical (paper_id INTEGER PRIMARY KEY REFERENCES papers(id), source_slug TEXT UNIQUE NOT NULL, category TEXT NOT NULL, source_url TEXT NOT NULL, sha256 TEXT NOT NULL, document_json TEXT NOT NULL DEFAULT '{}');
 """
 
 
@@ -164,6 +164,10 @@ def connect() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA temp_store=MEMORY")
+    conn.execute("PRAGMA cache_size=-16000")
     return conn
 
 
@@ -174,7 +178,11 @@ def init_db() -> None:
         # Inspect columns explicitly: an unrelated migration failure must not be hidden.
         conn.execute("BEGIN IMMEDIATE")
         migrations = {
-            "papers": {"exam_type": "TEXT NOT NULL DEFAULT 'cet6'", "shared_sources_json": "TEXT NOT NULL DEFAULT '{}'"},
+            "papers": {
+                "exam_type": "TEXT NOT NULL DEFAULT 'cet6'",
+                "shared_sources_json": "TEXT NOT NULL DEFAULT '{}'",
+                "title": "TEXT",
+            },
             "sessions": {
                 "scope_json": "TEXT NOT NULL DEFAULT '[]'",
                 "state_revision": "INTEGER NOT NULL DEFAULT 0",
@@ -193,6 +201,14 @@ def init_db() -> None:
         for row in conn.execute("SELECT id FROM sessions WHERE session_key IS NULL OR session_key=''").fetchall():
             conn.execute("UPDATE sessions SET session_key=? WHERE id=?", (str(uuid.uuid4()), row["id"]))
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_session_key ON sessions(session_key)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_paper_mode ON sessions(paper_id, mode, id DESC)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_sessions_submitted ON sessions(submitted_at DESC, id DESC) WHERE submitted_at IS NOT NULL")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_papers_exam_order ON papers(exam_type, year DESC, month DESC, set_no)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_q_paper_section_cover ON questions(paper_id, section, qtype, uid, answer, manual_locked)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_text_marks_paper_section ON text_marks(paper_key, section, created_at)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_text_marks_created ON text_marks(created_at DESC)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_wrong_book_order ON wrong_book(resolved ASC, last_wrong_at DESC)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_import_issues_paper ON import_issues(paper_key, section)")
         conn.commit()
     finally:
         conn.close()

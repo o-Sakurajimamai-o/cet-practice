@@ -4,6 +4,7 @@ import { examOf, paperShort } from '../exam'
 import PdfProse from './PdfProse'
 import Icon from './Icon'
 import SentenceInsights from './SentenceInsights'
+import WordTokens from './WordTokens'
 import { KaoyanAnalysis, KaoyanQuestionBody, choiceText, kaoyanVariant } from './KaoyanQuestion'
 
 /** 单题卡片：按题型渲染点击作答交互；交卷后显示对错。考研题的作答区与解析由 KaoyanQuestion 渲染。 */
@@ -154,7 +155,7 @@ export default function QuestionCard({
 
       {!kaoyan && q.qtype === 'mcq' && (
         <>
-          {q.stem && <div className="stem" data-mark-index={markBase}>{q.stem}</div>}
+          {q.stem && <div className="stem" data-mark-index={markBase}><WordTokens text={q.stem}/></div>}
           <div className="opts">
             {(q.options || []).map((o: any, optionIndex: number) => {
               let cls = 'opt'
@@ -190,7 +191,7 @@ export default function QuestionCard({
           {q.stem && (
             <div className="stem muted">
               {q.stem.split(/__\(\d+\)__/).map((s: string, i: number, arr: any[]) => (
-                <span key={i}><span data-mark-index={markBase + 40 + i}>{s}</span>{i < arr.length - 1 ? <b className="blank-ref">{answer ? `${q.q_no} · ${answer}` : q.q_no}</b> : null}</span>
+                <span key={i}><span data-mark-index={markBase + 40 + i}><WordTokens text={s}/></span>{i < arr.length - 1 ? <b className="blank-ref">{answer ? `${q.q_no} · ${answer}` : q.q_no}</b> : null}</span>
               ))}
             </div>
           )}
@@ -214,7 +215,7 @@ export default function QuestionCard({
 
       {!kaoyan && q.qtype === 'match' && (
         <>
-          <div className="stem" data-mark-index={markBase}>{q.stem}</div>
+          <div className="stem" data-mark-index={markBase}><WordTokens text={q.stem}/></div>
           <div className="letter-row">
             {paragraphLabels.map((L) => {
               let cls = 'L'
@@ -232,16 +233,104 @@ export default function QuestionCard({
         </>
       )}
 
+      {!kaoyan && (q.qtype === 'tfng' || q.qtype === 'ynng') && (
+        <>
+          {q.stem && <div className="stem" data-mark-index={markBase}><WordTokens text={q.stem}/></div>}
+          <div className="tfng-row" role="group" aria-label={`第 ${q.q_no} 题判断选项`}>
+            {(q.qtype === 'tfng' ? ['TRUE', 'FALSE', 'NOT GIVEN'] : ['YES', 'NO', 'NOT GIVEN']).map((choiceKey) => {
+              const selected = answer === choiceKey
+              let cls = 'tfng-btn'
+              if (selected) cls += ' selected'
+              if (displayAnswer) {
+                if (choiceKey === String(displayAnswer).toUpperCase()) cls += ' correct'
+                else if (selected) cls += ' wrong'
+              }
+              return (
+                <button
+                  key={choiceKey}
+                  type="button"
+                  className={cls}
+                  disabled={submitted || saving}
+                  aria-pressed={selected}
+                  onClick={() => choose(choiceKey, true)}
+                >
+                  <span>{choiceKey}</span>
+                </button>
+              )
+            })}
+          </div>
+          <div className="hint">{q.qtype === 'tfng' ? '判断陈述与原文是否一致（TRUE / FALSE / NOT GIVEN）。' : '判断陈述与作者观点是否一致（YES / NO / NOT GIVEN）。'}</div>
+        </>
+      )}
+
+      {!kaoyan && q.qtype === 'fill' && (
+        <>
+          {q.word_limit && <div className="word-limit-badge">{q.word_limit}</div>}
+          {q.stem && <div className="stem" data-mark-index={markBase}><WordTokens text={q.stem}/></div>}
+          <div className="fill-answer-box">
+            <input
+              type="text"
+              className={`fill-input${submitted && verdict === 'correct' ? ' correct' : submitted && verdict === 'wrong' ? ' wrong' : ''}`}
+              value={typeof answer === 'string' ? answer : ''}
+              disabled={submitted || saving}
+              maxLength={200}
+              placeholder="输入英文单词或数字（交卷后支持大小写、英美拼写与括号可选词容错判分）…"
+              aria-label={`第 ${q.q_no} 题填空作答`}
+              onChange={(e) => onAnswer(e.target.value)}
+            />
+          </div>
+          {displayAnswer && (
+            <div className="hint">参考答案（支持斜杠多解与括号可选词容错）：<b>{displayAnswer}</b></div>
+          )}
+        </>
+      )}
+
+      {!kaoyan && q.qtype === 'map_match' && (
+        <>
+          {q.stem && <div className="stem" data-mark-index={markBase}><WordTokens text={q.stem}/></div>}
+          <div className="letter-row map-letter-row" role="group" aria-label={`第 ${q.q_no} 题地图/图表匹配`}>
+            {((q.options && q.options.length > 0)
+              ? q.options
+              : ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((k) => ({ key: k, text: '' }))
+            ).map((o: any) => {
+              const selected = answer === o.key
+              let cls = 'L'
+              if (selected) cls += ' selected'
+              if (displayAnswer) {
+                if (o.key === String(displayAnswer).toUpperCase()) cls += ' correct'
+                else if (selected) cls += ' wrong'
+              }
+              return (
+                <button
+                  key={o.key}
+                  type="button"
+                  className={cls}
+                  disabled={submitted || saving}
+                  aria-pressed={selected}
+                  title={o.text || o.key}
+                  onClick={() => choose(o.key, true)}
+                >
+                  {o.key}
+                </button>
+              )
+            })}
+          </div>
+          <div className="hint">对照左侧地图 / 图表选择对应区域字母。</div>
+        </>
+      )}
+
       {!kaoyan && (q.qtype === 'essay' || q.qtype === 'translation') && (
         <>
           <div className="hint">
-            此题由你自行完成，可只看题目；下方文本框仅用于记录草稿（可不填，不判分，不影响交卷）。
+            {submitted
+              ? '交卷后仍可继续编辑或补充草稿，会自动保存（不参与客观题判分）。'
+              : '此题由你自行完成，可只看题目；下方文本框仅用于记录草稿（可不填，不判分，不影响交卷）。'}
           </div>
           <textarea
             className="essay"
             placeholder={q.qtype === 'essay' ? '（可选）在此记录你的作文草稿…' : '（可选）在此记录你的译文草稿…'}
             value={typeof answer === 'string' ? answer : ''}
-            disabled={submitted || saving}
+            disabled={saving}
             onChange={(e) => onAnswer(e.target.value)}
           />
           {typeof answer === 'string' && answer.trim() && <div className="hint">约 {answer.trim().split(/\s+/).length} 词</div>}

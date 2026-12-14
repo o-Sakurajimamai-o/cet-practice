@@ -1,5 +1,9 @@
 # Third-party notices
 
+The offline dictionary contains definitions and phonetics derived from [ECDICT](https://github.com/skywind3000/ECDICT). See [the MIT license](third_party_licenses/ECDICT/LICENSE).
+
+The Windows desktop app includes Electron. The runtime and Chromium notices are distributed inside the desktop directory in LICENSE and LICENSES.chromium.html.
+
 This release bundles a Python runtime, selected Python server libraries, and a compiled React interface. The following list includes runtime and build-tool distributions from the clean build environment. Development tools are not all bundled into the executable. Their original license texts are preserved in third_party_licenses/.
 
 | Distribution | Version | License |

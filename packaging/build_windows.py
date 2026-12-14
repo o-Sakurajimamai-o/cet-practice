@@ -7,8 +7,46 @@ import shutil
 import subprocess
 import sys
 
+from build_exe_stub import build_launcher_exe
+
 PROJECT=Path(__file__).resolve().parents[1]
-def build(edition):
+KEEP_ELECTRON_LOCALES={'zh-CN.pak','zh-TW.pak','en-US.pak'}
+
+
+def bundle_electron_desktop(target: Path):
+    """Bundle standalone Electron runtime + desktop app files inside <target>/desktop/."""
+    electron_dist = PROJECT / 'desktop/node_modules/electron/dist'
+    if not (electron_dist / 'electron.exe').is_file():
+        raise RuntimeError(
+            f'Missing Electron runtime at {electron_dist}. Run `npm --prefix desktop ci` first.'
+        )
+    dest = target / 'desktop'
+    if dest.exists():
+        shutil.rmtree(dest)
+    shutil.copytree(electron_dist, dest)
+
+    # Rename executable so Task Manager and shortcuts show CET-Practice-App.exe cleanly.
+    (dest / 'electron.exe').replace(dest / 'CET-Practice-App.exe')
+
+    # Trim unused Chromium locale packs (~25 MB saved) while keeping Chinese & English.
+    locales_dir = dest / 'locales'
+    if locales_dir.is_dir():
+        for pak in locales_dir.glob('*.pak'):
+            if pak.name not in KEEP_ELECTRON_LOCALES:
+                pak.unlink()
+
+    # Remove Electron's default demo app and install our desktop shell.
+    default_asar = dest / 'resources/default_app.asar'
+    if default_asar.is_file():
+        default_asar.unlink()
+    app_dir = dest / 'resources/app'
+    app_dir.mkdir(parents=True, exist_ok=True)
+    for rel in ['package.json', 'main.js', 'preload.js', 'splash.html']:
+        shutil.copy2(PROJECT / 'desktop' / rel, app_dir / rel)
+    shutil.copytree(PROJECT / 'desktop/assets', app_dir / 'assets', dirs_exist_ok=True)
+
+
+def build(edition, with_desktop=True):
     (PROJECT/'seed/release.json').write_text(json.dumps({'audio_edition':edition}),encoding='utf-8')
     if not (PROJECT/'frontend/dist/index.html').is_file():
         subprocess.run(['npm.cmd','ci','--no-audit','--no-fund'],cwd=PROJECT/'frontend',check=True)
@@ -19,6 +57,7 @@ def build(edition):
        '--specpath',str(PROJECT/'packaging'),'--paths',str(PROJECT/'backend'),
        '--add-data',f'{PROJECT / "frontend/dist"}:frontend/dist',
        '--add-data',f'{PROJECT / "seed"}:seed',
+       '--add-data',f'{PROJECT / "backend/app/data"}:app/data',
        '--hidden-import','uvicorn.logging','--hidden-import','uvicorn.loops.asyncio',
        '--hidden-import','uvicorn.protocols.http.h11_impl','--hidden-import','uvicorn.lifespan.on',
        '--copy-metadata','fastapi','--copy-metadata','opentelemetry-api',
@@ -26,7 +65,14 @@ def build(edition):
        str(PROJECT/'packaging/launcher.py')]
     subprocess.run(command,cwd=PROJECT,check=True)
     target=PROJECT/'dist/CET-Practice'
-    for name in ['Start.bat','Stop.bat','settings.json','README.md','THIRD_PARTY_NOTICES.md','LICENSE-NOTICE.md']:
+    if with_desktop:
+        subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed',
+                        '--name', 'CET-Updater', '--distpath', str(target / '_internal'),
+                        '--workpath', str(PROJECT / 'build'), '--specpath', str(PROJECT / 'packaging'),
+                        str(PROJECT / 'packaging/windows_update.py')], cwd=PROJECT, check=True)
+        bundle_electron_desktop(target)
+        build_launcher_exe(target / '英语研习室.exe')
+    for name in ['Start.bat','Start-App.bat','Start-Web.bat','Stop.bat','settings.json','README.md','THIRD_PARTY_NOTICES.md','LICENSE-NOTICE.md']:
         if (PROJECT/name).is_file(): shutil.copy2(PROJECT/name,target/name)
     shutil.copytree(PROJECT/'third_party_licenses',target/'third_party_licenses',dirs_exist_ok=True)
     if edition == 'WithAudio': shutil.copytree(PROJECT/'resources',target/'resources',dirs_exist_ok=True)
@@ -35,5 +81,8 @@ def build(edition):
     print('Portable output: '+str(target))
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(); parser.add_argument('--edition',choices=['WithAudio','NoAudio'],required=True)
-    build(parser.parse_args().edition)
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--edition',choices=['WithAudio','NoAudio'],required=True)
+    parser.add_argument('--no-desktop',action='store_true',help='Skip bundling Electron desktop runtime')
+    parsed=parser.parse_args()
+    build(parsed.edition, with_desktop=not parsed.no_desktop)

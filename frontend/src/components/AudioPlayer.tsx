@@ -1,13 +1,19 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import Icon from './Icon'
 
 export type ListeningCue = { number: number; from: number; to: number; start: number; estimated?: boolean }
 export type ListeningCueSet = { duration: number; cues: ListeningCue[] }
+export type ListeningLineCueSet = { duration: number; groups: (([number, number] | null)[])[] }
+export type AudioSegmentRequest = { key: string; start: number; end: number; loop?: boolean }
+export type ActiveAudioSegment = { key: string; start: number; end: number; playing: boolean; loop: boolean }
+export type AudioPlayerHandle = {
+  playSegment: (seg: AudioSegmentRequest) => void
+  toggleSegmentLoop: (key: string) => void
+  stopSegment: () => void
+}
 
-/** 听力播放器：播放/暂停/继续、拖动进度、音量、倍速；位置由外部恢复与保存。 */
-export default function AudioPlayer({
-  src, startPos, onPos, hasAudio, paused = false, cueSet, noAudioEdition = false,
-}: {
+/** 听力播放器：播放/暂停/继续、拖动进度、音量、倍速、A-B 循环与单段精听播放；位置由外部恢复与保存。 */
+const AudioPlayer = forwardRef<AudioPlayerHandle, {
   src: string | null
   startPos: number
   onPos: (pos: number, updateUi?: boolean) => void
@@ -15,13 +21,23 @@ export default function AudioPlayer({
   paused?: boolean
   cueSet?: ListeningCueSet
   noAudioEdition?: boolean
-}) {
+  onSegmentChange?: (seg: ActiveAudioSegment | null) => void
+}>(function AudioPlayer({
+  src, startPos, onPos, hasAudio, paused = false, cueSet, noAudioEdition = false, onSegmentChange,
+}, fwdRef) {
   const ref = useRef<HTMLAudioElement | null>(null)
   const [playing, setPlaying] = useState(false)
   const [cur, setCur] = useState(0)
   const [dur, setDur] = useState(0)
   const [vol, setVol] = useState(1)
   const [rate, setRate] = useState(1)
+  const [loopA, setLoopA] = useState<number | null>(null)
+  const [loopB, setLoopB] = useState<number | null>(null)
+  const [segment, setSegment] = useState<AudioSegmentRequest | null>(null)
+  const segmentRef = useRef<AudioSegmentRequest | null>(null)
+  segmentRef.current = segment
+  const onSegmentChangeRef = useRef(onSegmentChange)
+  onSegmentChangeRef.current = onSegmentChange
   const restored = useRef(false)
   const restorePosition = useRef(startPos)
   const onPosRef = useRef(onPos)
@@ -36,6 +52,9 @@ export default function AudioPlayer({
     setCur(0)
     setDur(0)
     setPlaying(false)
+    setLoopA(null)
+    setLoopB(null)
+    setSegment(null)
     setError('')
     const report = () => {
       if (restored.current && Number.isFinite(a.currentTime)) onPosRef.current(a.currentTime, false)
@@ -54,7 +73,62 @@ export default function AudioPlayer({
     }
   }, [src])
 
+  useEffect(() => {
+    onSegmentChangeRef.current?.(segment ? {
+      key: segment.key,
+      start: segment.start,
+      end: segment.end,
+      playing,
+      loop: !!segment.loop,
+    } : null)
+  }, [segment, playing])
+
   useEffect(() => { if (paused) ref.current?.pause() }, [paused])
+
+  useImperativeHandle(fwdRef, () => ({
+    playSegment(next: AudioSegmentRequest) {
+      const a = ref.current
+      if (!a || paused) return
+      const curSeg = segmentRef.current
+      if (curSeg && curSeg.key === next.key && !a.paused) {
+        a.pause()
+        setSegment(null)
+        return
+      }
+      setLoopA(null)
+      setLoopB(null)
+      const clampedStart = Math.max(0, next.start)
+      const clampedEnd = Math.max(clampedStart + 0.2, next.end)
+      const seg: AudioSegmentRequest = { ...next, start: clampedStart, end: clampedEnd, loop: !!next.loop }
+      segmentRef.current = seg
+      setSegment(seg)
+      const startPlay = () => {
+        try {
+          a.currentTime = clampedStart
+          setCur(clampedStart)
+          restored.current = true
+          a.play().then(() => setError('')).catch(() => setError('音频暂时无法播放，请检查文件是否存在，或重试播放。'))
+        } catch {
+          setError('音频暂时无法播放，请检查文件是否存在，或重试播放。')
+        }
+      }
+      if (a.readyState >= 1) {
+        startPlay()
+      } else {
+        a.addEventListener('loadedmetadata', startPlay, { once: true })
+        a.load()
+      }
+    },
+    toggleSegmentLoop(key: string) {
+      setSegment(prev => (prev && prev.key === key ? { ...prev, loop: !prev.loop } : prev))
+    },
+    stopSegment() {
+      const a = ref.current
+      if (a && !a.paused) a.pause()
+      segmentRef.current = null
+      setSegment(null)
+    },
+  }), [paused])
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -75,6 +149,7 @@ export default function AudioPlayer({
   async function toggle() {
     const a = ref.current
     if (!a || paused) return
+    setSegment(null)
     try {
       if (a.paused) {
         if (a.error) { restorePosition.current = cur || startPos; restored.current = false; a.load() }
@@ -93,6 +168,40 @@ export default function AudioPlayer({
     ? cueSet.cues.filter(cue => Number.isFinite(cue.start) && cue.start >= 0 && cue.start < dur)
     : []
 
+  const loopActive = loopA !== null && loopB !== null && loopB > loopA + 0.3
+
+  function seekDelta(delta: number) {
+    const a = ref.current
+    if (!a || !dur || paused) return
+    setSegment(null)
+    const next = Math.max(0, Math.min(dur, a.currentTime + delta))
+    a.currentTime = next
+    setCur(next)
+    onPos(next)
+  }
+
+  function toggleAbLoop() {
+    if (!dur || paused) return
+    if (loopA === null) {
+      setLoopA(cur)
+      setLoopB(null)
+    } else if (loopB === null) {
+      if (cur > loopA + 0.3) {
+        setLoopB(cur)
+        if (ref.current) {
+          ref.current.currentTime = loopA
+          setCur(loopA)
+        }
+      } else {
+        // User clicked before moving past A; reset A to current point.
+        setLoopA(cur)
+      }
+    } else {
+      setLoopA(null)
+      setLoopB(null)
+    }
+  }
+
   return (
     <div className="audio-bar">
       <audio
@@ -103,8 +212,28 @@ export default function AudioPlayer({
         onPlay={() => setPlaying(true)}
         onPause={e => { setPlaying(false); if (restored.current) onPosRef.current(e.currentTarget.currentTime) }}
         onTimeUpdate={e => {
-          setCur(e.currentTarget.currentTime)
-          if (restored.current) onPosRef.current(e.currentTarget.currentTime, false)
+          const a = e.currentTarget
+          const seg = segmentRef.current
+          if (seg && a.currentTime >= seg.end) {
+            if (seg.loop) {
+              a.currentTime = seg.start
+              setCur(seg.start)
+              return
+            }
+            a.pause()
+            a.currentTime = seg.end
+            setCur(seg.end)
+            segmentRef.current = null
+            setSegment(null)
+            return
+          }
+          if (loopA !== null && loopB !== null && loopB > loopA + 0.3 && a.currentTime >= loopB) {
+            a.currentTime = loopA
+            setCur(loopA)
+            return
+          }
+          setCur(a.currentTime)
+          if (restored.current) onPosRef.current(a.currentTime, false)
         }}
         onLoadedMetadata={() => {
           const a = ref.current!
@@ -118,12 +247,30 @@ export default function AudioPlayer({
             onPosRef.current(a.currentTime)
           }
         }}
-        onEnded={e => { setPlaying(false); onPosRef.current(e.currentTarget.currentTime) }}
+        onEnded={e => { setPlaying(false); setSegment(null); onPosRef.current(e.currentTarget.currentTime) }}
       />
       <button className={`play${playing ? ' playing' : ''}`} disabled={paused} onClick={toggle} aria-label={playing ? '暂停' : '播放'}><Icon name={playing ? 'pause' : 'play'} size={18}/></button>
       <div className="audio-main">
-        <div className="audio-caption"><span><Icon name="headphones" size={15}/>听力音频{visibleCues.length > 0 && <small className="audio-cue-hint">点击水滴跳转篇目</small>}</span><span className="audio-time">{fmt(cur)} <i>/</i> {fmt(dur)}</span></div>
+        <div className="audio-caption">
+          <span>
+            <Icon name="headphones" size={15}/>听力音频
+            {visibleCues.length > 0 && !segment && <small className="audio-cue-hint">点击水滴跳转篇目</small>}
+            {segment && <small className="audio-ab-badge">{segment.loop ? '单段循环' : '单段播放'} {fmt(segment.start)}–{fmt(segment.end)}</small>}
+            {!segment && loopActive && <small className="audio-ab-badge">A-B 循环 {fmt(loopA!)}–{fmt(loopB!)}</small>}
+          </span>
+          <span className="audio-time">{fmt(cur)} <i>/</i> {fmt(dur)}</span>
+        </div>
         <div className={`audio-progress-track${visibleCues.length ? ' has-cues' : ''}`}>
+          {(segment || loopActive) && dur > 0 && (
+            <span
+              className="audio-ab-range"
+              aria-hidden="true"
+              style={{
+                left: `${((segment ? segment.start : loopA!) / dur) * 100}%`,
+                width: `${Math.max(0.8, (((segment ? segment.end : loopB!) - (segment ? segment.start : loopA!)) / dur) * 100)}%`,
+              }}
+            />
+          )}
           <input
             className="audio-progress"
             aria-label="听力播放进度"
@@ -132,6 +279,7 @@ export default function AudioPlayer({
             style={{ '--fill': `${dur ? (cur / dur) * 100 : 0}%` } as React.CSSProperties}
             onChange={(e) => {
               const v = Number(e.target.value)
+              setSegment(null)
               setCur(v)
               if (ref.current) ref.current.currentTime = v
               onPos(v)
@@ -148,12 +296,26 @@ export default function AudioPlayer({
               title={label} aria-label={`跳转到${label}`} disabled={paused}
               onClick={() => {
                 if (!ref.current) return
+                setSegment(null)
                 ref.current.currentTime = cue.start
                 setCur(cue.start)
                 onPos(cue.start)
               }}><svg viewBox="0 0 18 20" aria-hidden="true" focusable="false"><path d="M9 1.5C7.7 4.6 3 7.6 3 12a6 6 0 0 0 12 0c0-4.4-4.7-7.4-6-10.5Z"/></svg></button>
           })}
         </div>
+      </div>
+      <div className="audio-intensive-controls" role="group" aria-label="精听控制">
+        <button type="button" className="ghost sm audio-step-btn" disabled={paused || !dur} title="后退 5 秒" onClick={() => seekDelta(-5)}>-5s</button>
+        <button type="button" className="ghost sm audio-step-btn" disabled={paused || !dur} title="前进 5 秒" onClick={() => seekDelta(5)}>+5s</button>
+        <button
+          type="button"
+          className={`ghost sm audio-ab-btn${loopA !== null ? ' active' : ''}`}
+          disabled={paused || !dur}
+          title={loopA === null ? '点击设定 A 点，再点设定 B 点开启单句循环复读' : loopB === null ? '已设 A 点，点击设定 B 点开始循环' : '点击取消 A-B 循环'}
+          onClick={() => { setSegment(null); toggleAbLoop() }}
+        >
+          {loopA === null ? 'A-B 循环' : loopB === null ? `A:${fmt(loopA)} → 设B` : '取消循环'}
+        </button>
       </div>
       <label className="audio-volume" title="音量"><Icon name="volume" size={17}/><span className="visually-hidden">音量</span><input type="range" min={0} max={1} step={0.05} value={vol}
         style={{ '--fill': `${vol * 100}%` } as React.CSSProperties}
@@ -169,4 +331,6 @@ export default function AudioPlayer({
       {error && <div className="audio-error" role="alert">{error}</div>}
     </div>
   )
-}
+})
+
+export default AudioPlayer

@@ -36,6 +36,8 @@ export const createRedo = (uids: string[]) =>
 export const getSession = (sid: number) => api(`/api/sessions/${sid}`)
 export const saveState = (sid: number, body: object) =>
   api(`/api/sessions/${sid}`, { method: 'PUT', body: JSON.stringify(body) })
+export const saveDrafts = (sid: number, body: object) =>
+  api(`/api/sessions/${sid}/drafts`, { method: 'PUT', body: JSON.stringify(body) })
 export const markRevealed = (sid: number, uid: string) =>
   api(`/api/sessions/${sid}/reveal`, { method: 'POST', body: JSON.stringify({ uid }) })
 export const submitSession = (sid: number) =>
@@ -60,6 +62,53 @@ export const backupImport = (data: object, merge: boolean) =>
   api(`/api/backup/import?merge=${merge}`, { method: 'POST', body: JSON.stringify({ data }) })
 export const allMarks = (exam?: Exam) => api(`/api/marks/all${exam ? `?exam=${encodeURIComponent(exam)}` : ''}`)
 export const deleteMark = (id: string) => api(`/api/marks/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export const getSettings = () => api('/api/settings')
+export const updateSettings = (body: { resource_directory?: string; pdf_resource_directory?: string }) =>
+  api('/api/settings', { method: 'PUT', body: JSON.stringify(body) })
+
+export interface DictSuggestion {
+  word: string
+  phonetic?: string
+  brief?: string
+  exams?: string[]
+}
+
+export interface DictResult {
+  query: string
+  found: boolean
+  word?: string
+  lemma?: string | null
+  phonetic?: string
+  meanings?: string[]
+  lemma_meanings?: string[]
+  exams?: string[]
+  reason?: string
+  suggestions?: DictSuggestion[]
+}
+
+export const dictLookup = (q: string): Promise<DictResult> =>
+  api(`/api/dict?q=${encodeURIComponent(q)}`)
+export const dictSuggest = (q: string, limit = 8): Promise<{ query: string; suggestions: DictSuggestion[] }> =>
+  api(`/api/dict/suggest?q=${encodeURIComponent(q)}&limit=${limit}`)
+export const dictBatch = (words: string[]): Promise<{ items: Record<string, DictResult> }> =>
+  api('/api/dict/batch', { method: 'POST', body: JSON.stringify({ words }) })
+
+export async function importPack(file: File): Promise<{ ok: boolean; paper_key: string; exam_type: string; title: string; question_count: number; has_audio: boolean }> {
+  const form = new FormData()
+  form.append('file', file)
+  const r = await fetch('/api/packs/import', { method: 'POST', body: form })
+  if (!r.ok) {
+    let msg = r.statusText
+    try { const d = await r.json(); msg = d.detail || msg } catch { /* ignore */ }
+    throw new ApiError(msg, r.status)
+  }
+  return r.json()
+}
+export const deletePack = (paperKey: string) =>
+  api(`/api/packs/${encodeURIComponent(paperKey)}`, { method: 'DELETE' })
+export const seedDemoPacks = (exam: 'ielts' | 'toefl' | 'all' = 'all') =>
+  api(`/api/packs/seed-demo?exam=${encodeURIComponent(exam)}`, { method: 'POST' })
+export const packTemplateUrl = (exam: 'ielts' | 'toefl') => `/api/packs/template?exam=${encodeURIComponent(exam)}`
 
 /** Kaoyan answer-check statuses (CONTRACT §4) as the API counts them, in display order; `manual` = a local correction. */
 export const ANSWER_CHECK_ORDER = ['external_agree', 'disputed_resolved', 'disputed_unresolved', 'source_only', 'manual'] as const

@@ -1,0 +1,19 @@
+.update-notice {
+  position: fixed; right: 22px; bottom: 22px; z-index: 100;
+  width: min(356px, calc(100vw - 32px)); padding: 16px 18px;
+  color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow-lg); font-size: 14px;
+}
+.update-head, .update-actions, .update-settings label { display: flex; align-items: center; gap: 8px; }
+.update-head > svg, .update-actions a { color: var(--primary); }
+.update-head button { margin-left: auto; padding: 4px; }
+.update-notice p { margin: 8px 0 0; line-height: 1.6; color: var(--text-2); font-size: 13px; }
+.update-notice progress { width: 100%; height: 6px; accent-color: var(--primary); }
+.update-actions { margin-top: 14px; flex-wrap: wrap; }
+.update-actions a { margin-right: auto; font-size: 13px; font-weight: 600; }
+.update-settings label { font-size: 14px; cursor: pointer; }
+.update-settings input { width: 16px; height: 16px; accent-color: var(--primary); }
+@media (max-width: 800px) {
+  .update-notice { right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); }
+}

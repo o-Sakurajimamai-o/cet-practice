@@ -3,6 +3,7 @@ import Icon, { type IconName } from './Icon'
 import { KAOYAN_SECTION_LONG, PARTB_VARIANT_CN } from '../exam'
 import { blankPieces, isSubheading, stripQuestionNo, underlinePieces, usedLetters, type ChainSlot, type Underline } from '../kaoyan'
 import { KyFigure, KyPrompt } from './KaoyanText'
+import WordTokens from './WordTokens'
 import '../kaoyan.css'
 
 /** Left column of a kaoyan section (CONTRACT §5.4 material, §6.2 mark indices, §6.3 layouts).
@@ -57,7 +58,7 @@ function Blank({ no, ctx, block = false }: { no: number; ctx: Ctx; block?: boole
 }
 
 function withBlanks(text: string, ctx: Ctx) {
-  return blankPieces(text).map((piece, i) => piece.kind === 'blank' ? <Blank key={i} no={piece.no} ctx={ctx}/> : <Fragment key={i}>{piece.text}</Fragment>)
+  return blankPieces(text).map((piece, i) => piece.kind === 'blank' ? <Blank key={i} no={piece.no} ctx={ctx}/> : <WordTokens key={i} text={piece.text}/>)
 }
 
 /** Paragraph translation i (1-based) under its English paragraph; data-mark-skip keeps the English offsets stable. */
@@ -75,7 +76,7 @@ function OptionList({ ctx, title }: { ctx: Ctx; title: string }) {
       {ctx.options.map((o: any) => {
         const by = ctx.used[o.key]
         return <div key={o.key} className={`ky-option-row${by ? ' used' : ''}${current === o.key ? ' current' : ''}`}>
-          <span className="ky-key">{o.key}</span><span className="ky-option-text" lang="en">{o.text}</span>
+          <span className="ky-key">{o.key}</span><span className="ky-option-text" lang="en"><WordTokens text={o.text}/></span>
           {by && <span className="ky-used-tag" data-mark-skip>{by.map(n => `第 ${n} 题`).join('、')}</span>}
         </div>
       })}
@@ -106,7 +107,7 @@ function Ordering({ ctx }: { ctx: Ctx }) {
             {given.has(p.label) && <span className="tag" data-mark-skip>原卷已给定</span>}
             {by && <span className="tag info" data-mark-skip>已选用 · {by.map(n => `第 ${n} 空`).join('、')}</span>}
           </div>
-          <p className="ky-para">{p.text}</p>
+          <p className="ky-para"><WordTokens text={p.text}/></p>
           {chinese(ctx, i, 601 + i)}
         </div>
       })}
@@ -134,7 +135,7 @@ function PartBArticle({ ctx }: { ctx: Ctx }) {
         const whole = /^\s*__\(\d+\)__\s*$/.exec(p)
         return <Fragment key={i}>
           {whole ? <div className="ky-para"><Blank no={Number(/\d+/.exec(p)![0])} ctx={ctx} block/></div>
-            : isSubheading(p) ? <h4 className="ky-subhead">{p}</h4>
+            : isSubheading(p) ? <h4 className="ky-subhead"><WordTokens text={p}/></h4>
             : <p className="ky-para">{withBlanks(p, ctx)}</p>}
           {chinese(ctx, i, 601 + i)}
         </Fragment>
@@ -153,9 +154,9 @@ function Translation({ ctx }: { ctx: Ctx }) {
     <div className="ky-passage ky-translation-text" data-mark-index={50} lang="en">
       {paragraphs.map((text, i) => <p key={i} className="ky-para">
         {underlinePieces(text, underlines.filter(u => u.paragraph === i)).map((piece, j) => {
-          if (piece.kind === 'text') return <Fragment key={j}>{piece.text}</Fragment>
+          if (piece.kind === 'text') return <WordTokens key={j} text={piece.text}/>
           const active = ctx.currentQNo === piece.q_no
-          if (piece.kind === 'underline') return <u key={j} className={`ky-ul${active ? ' current' : ''}`}>{piece.text}</u>
+          if (piece.kind === 'underline') return <u key={j} className={`ky-ul${active ? ' current' : ''}`}><WordTokens text={piece.text}/></u>
           const inScope = !!ctx.byNo[piece.q_no]
           return ctx.onFocus
             ? <button key={j} type="button" className={`ky-ul-badge${active ? ' active' : ''}`} data-ky-q={piece.q_no} disabled={ctx.disabled || !inScope}
@@ -197,7 +198,7 @@ export default function KaoyanMaterial(props: KaoyanMaterialProps) {
       {(c.paragraphs || []).map((p: string, i: number) => <Fragment key={i}><p className="ky-para">{withBlanks(p, ctx)}</p>{chinese(ctx, i, 601 + i)}</Fragment>)}
     </div>}
     {section === 'reading1' && <div className="ky-passage" id="kaoyan-passage" lang="en" data-mark-index={100 + textNo}>
-      {(c.paragraphs || []).map((p: string, i: number) => <Fragment key={i}><p className="ky-para">{p}</p>{chinese(ctx, i, 200 + 20 * textNo + i + 1)}</Fragment>)}
+      {(c.paragraphs || []).map((p: string, i: number) => <Fragment key={i}><p className="ky-para"><WordTokens text={p}/></p>{chinese(ctx, i, 200 + 20 * textNo + i + 1)}</Fragment>)}
     </div>}
     {section === 'matching' && (c.variant === 'ordering' ? <Ordering ctx={ctx}/> : <PartBArticle ctx={ctx}/>)}
     {section === 'translation' && <Translation ctx={ctx}/>}

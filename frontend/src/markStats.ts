@@ -10,13 +10,13 @@ export type MarkKind = 'word' | 'phrase'
 export type MarkGroup = { key: string; label: string; items: MarkRow[] }
 export type MarkItem = { key: string; text: string; kind: MarkKind; count: number; first: number; last: number }
 export type Bucket = { key: string; label: string; count: number }
-type MarkExam = 'cet4' | 'cet6' | 'kaoyan'
+type MarkExam = 'cet4' | 'cet6' | 'kaoyan' | 'ielts' | 'toefl'
 /** The fields that place a mark: exam, paper and section. */
 type RowLike = { exam_type?: string | null; paper_key?: string | null; section?: string | null; year?: number | null; set_no?: number | null }
 
-export const SECTION_ORDER = ['listening', 'cloze', 'matching', 'reading1', 'reading2', 'writing', 'translation']
+export const SECTION_ORDER = ['listening', 'cloze', 'matching', 'reading1', 'reading2', 'reading3', 'writing', 'translation']
 export const SECTION_CN: Record<string, string> = {
-  listening: '听力', cloze: '选词填空', matching: '长篇阅读', reading1: '仔细阅读一', reading2: '仔细阅读二', writing: '写作', translation: '翻译',
+  listening: '听力', cloze: '选词填空', matching: '长篇阅读', reading1: '仔细阅读一', reading2: '仔细阅读二', reading3: '阅读 Passage 3', writing: '写作', translation: '翻译',
 }
 // Same values as exam.ts KAOYAN_SECTION_ORDER / KAOYAN_SECTION_CN: the real paper order 完形 → 阅读 A → 新题型 → 翻译 → 写作.
 export const KAOYAN_SECTION_ORDER = ['cloze', 'reading1', 'matching', 'translation', 'writing']
@@ -31,9 +31,12 @@ const TRACK_TITLE = ['一', '二', '统考'], TRACK_ALIASES = ['英一 英语一
 /** exam_type from the API wins; orphan marks (paper gone, no exam_type) fall back to the key like exam.ts examOf. */
 export function markExam(row: RowLike): MarkExam {
   const exam = row.exam_type
-  if (exam === 'cet4' || exam === 'cet6' || exam === 'kaoyan') return exam
+  if (exam === 'cet4' || exam === 'cet6' || exam === 'kaoyan' || exam === 'ielts' || exam === 'toefl') return exam
   const key = String(row.paper_key || '')
-  return key.startsWith('cet4-') ? 'cet4' : KAOYAN_KEY.test(key) ? 'kaoyan' : 'cet6'
+  if (key.startsWith('cet4-')) return 'cet4'
+  if (key.startsWith('ielts-')) return 'ielts'
+  if (key.startsWith('toefl-')) return 'toefl'
+  return KAOYAN_KEY.test(key) ? 'kaoyan' : 'cet6'
 }
 /** Kaoyan year and track rank (0 英一, 1 英二, 2 统考) from the key, else from the joined row; month is never used for kaoyan. */
 function kaoyanParts(row: RowLike): [number, number] | null {

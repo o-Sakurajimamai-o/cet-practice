@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>英语研习室</title>
+  <style>
+    :root {
+      --bg: #f5f4ef;
+      --surface: #ffffff;
+      --text: #191c25;
+      --muted: #646a7a;
+      --border: #e6e3db;
+      --primary: #3b4bdb;
+      --danger: #cf3446;
+    }
+    html[data-theme="dark"] {
+      --bg: #0d0f14;
+      --surface: #151821;
+      --text: #e9ebf1;
+      --muted: #979eaf;
+      --border: #262b37;
+      --primary: #8b96ff;
+      --danger: #ff6b7b;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+      user-select: none;
+      overflow: hidden;
+    }
+    .drag-strip {
+      position: fixed;
+      inset: 0 0 auto 0;
+      height: 36px;
+      -webkit-app-region: drag;
+    }
+    .wrap {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      padding: 24px;
+      text-align: center;
+    }
+    .mark {
+      width: 68px;
+      height: 68px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, #3b4bdb, #7b5cf0);
+      color: #fff;
+      font-size: 34px;
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 12px 30px -10px rgba(59, 75, 219, 0.55);
+    }
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .sub {
+      margin: -8px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .spinner {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 2.5px solid var(--border);
+      border-top-color: var(--primary);
+      animation: spin 0.75s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .error-box {
+      display: none;
+      max-width: 560px;
+      margin-top: 10px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      text-align: left;
+      font-size: 13px;
+      line-height: 1.6;
+      user-select: text;
+    }
+    .error-box strong {
+      display: block;
+      color: var(--danger);
+      margin-bottom: 6px;
+    }
+    .error-box pre {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--muted);
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      max-height: 180px;
+      overflow: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="drag-strip"></div>
+  <div class="wrap">
+    <div class="mark">研</div>
+    <h1>英语研习室</h1>
+    <p class="sub">CET-4 · CET-6 · 考研英语 本地离线桌面端</p>
+    <div class="status" id="status">
+      <span class="spinner" id="spinner"></span>
+      <span id="status-text">正在启动本地题库引擎…</span>
+    </div>
+    <div class="error-box" id="error-box">
+      <strong>启动失败</strong>
+      <pre id="error-detail"></pre>
+    </div>
+  </div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const theme = params.get('theme');
+    if (theme === 'dark' || theme === 'light') {
+      document.documentElement.dataset.theme = theme;
+    }
+    window.__setSplashStatus = function (text) {
+      document.getElementById('status-text').textContent = text;
+    };
+    window.__setSplashError = function (detail) {
+      document.getElementById('spinner').style.display = 'none';
+      document.getElementById('status-text').textContent = '本地服务未能启动';
+      document.getElementById('error-detail').textContent = detail;
+      document.getElementById('error-box').style.display = 'block';
+    };
+  </script>
+</body>
+</html>
