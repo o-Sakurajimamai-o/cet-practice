@@ -119,6 +119,8 @@ jobs:
 
   build:
     needs: [prepare]
+    env:
+      PYTHONUTF8: '1'
     strategy:
       fail-fast: false
       matrix:
@@ -185,6 +187,7 @@ jobs:
         if: startsWith(matrix.platform, 'Windows')
         run: |
           python packaging/build_windows.py --edition ${{ matrix.edition }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python packaging/package_windows.py --edition ${{ matrix.edition }}
       - name: Build Mac package
         if: startsWith(matrix.platform, 'macOS')

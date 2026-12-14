@@ -59,7 +59,7 @@ def build_launcher_exe(
     subprocess.run(cmd, cwd=PROJECT, check=True)
     if not out.is_file():
         raise RuntimeError(f'csc.exe succeeded but output file is missing: {out}')
-    print(f'Built launcher exe: {out} ({out.stat().st_size} bytes)')
+    print(f'Built Windows launcher ({out.stat().st_size} bytes)')
     return out
 
 
