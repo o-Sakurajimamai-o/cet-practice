@@ -1,5 +1,6 @@
 """Build the device IPA and verify the same project in two iOS simulators."""
 import json
+import os
 from pathlib import Path
 import plistlib
 import subprocess
@@ -29,8 +30,10 @@ def sim(*args):
 
 def build(platform, sdk):
     dest = work / sdk
+    # WebKit bug 293831: the iOS 18.5 simulator lacks libswiftWebKit at
+    # the compatibility path for pre-18.4 targets. Keep 16.4 on real devices.
     signing = (["CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO"] if sdk == "iphoneos"
-               else ["CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-", "CODE_SIGNING_REQUIRED=YES"])
+               else ["IPHONEOS_DEPLOYMENT_TARGET=18.4", "CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-", "CODE_SIGNING_REQUIRED=YES"])
     run("xcodebuild", "-project", "CETPractice.xcodeproj", "-scheme", "CETPractice",
         "-configuration", "Release", "-destination", "generic/platform=" + platform,
         "-derivedDataPath", str(dest), *signing,
@@ -42,6 +45,7 @@ app = build("iOS", "iphoneos")
 info = plistlib.loads((app / "Info.plist").read_bytes())
 assert info["CFBundleIdentifier"] == bundle and info["CFBundleShortVersionString"] == version
 assert sorted(info["UIDeviceFamily"]) == [1, 2] and info["DTPlatformName"] == "iphoneos"
+assert info["MinimumOSVersion"] == "16.4", info["MinimumOSVersion"]
 assert not (app / "embedded.mobileprovision").exists()
 architectures = subprocess.check_output(["xcrun", "lipo", "-archs", str(app / "CETPractice")], text=True)
 assert architectures.split() == ["arm64"], architectures
@@ -54,14 +58,20 @@ with zipfile.ZipFile(ipa, "w", zipfile.ZIP_DEFLATED, compresslevel=7) as z:
 sim_app = build("iOS Simulator", "iphonesimulator")
 run("codesign", "--verify", "--strict", str(sim_app))
 devices = json.loads(sim("list", "devices", "available", "--json"))["devices"]
+# Prefer an installed 18.6 runtime with the corrected WebKit system image.
+runtimes = json.loads(sim("list", "runtimes", "--json"))["runtimes"]
+ios = {r["identifier"]: r for r in runtimes if r.get("isAvailable") and ".iOS-" in r["identifier"]}
+
 for family in ("iPhone", "iPad"):
-    # Prefer the runtime shipped with Xcode; avoid incompatible newer device profiles.
-    runtime = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"], text=True).strip()
-    preferred = ".iOS-" + runtime.replace(".", "-")
-    ids = [d["udid"] for os_name, group in sorted(devices.items(), key=lambda row: preferred not in row[0]) if ".iOS-" in os_name
-           for d in group if d["name"].startswith(family)]
-    assert ids, (family, devices.keys())
-    udid = ids[0]
+    candidates = [(k, device) for k, group in devices.items() if k in ios
+                  and tuple(map(int, ios[k]["version"].split(".")[:2])) >= (18, 4)
+                  for device in group if device["name"].startswith(family)]
+    assert candidates, (family, list(ios))
+    runtime_id, device = min(candidates, key=lambda pair: (
+        not pair[0].endswith("iOS-18-6"), not pair[0].endswith("iOS-18-5")))
+    runtime = ios[runtime_id]
+    udid = device["udid"]
+    print("Simulator runtime", runtime["version"], device["name"], flush=True)
     print("Testing", family, udid, flush=True)
     try:
         sim("bootstatus", udid, "-b")
@@ -71,12 +81,17 @@ for family in ("iPhone", "iPad"):
         print("Installed", family, flush=True)
         launch = ["xcrun", "simctl", "launch", "--terminate-running-process",
                   "--stderr=" + str(work / f"{family}.stderr"), udid, bundle, "--verify-cet"]
-        result = subprocess.run(launch)
+        env = dict(os.environ)
+        if runtime.get("bundlePath") and runtime["version"].startswith("18.5"):
+            fallback = Path(runtime["bundlePath"]) / "Contents/Resources/RuntimeRoot/System/Cryptexes/OS/usr/lib/swift"
+            if (fallback / "libswiftWebKit.dylib").is_file():
+                env["SIMCTL_CHILD_DYLD_FALLBACK_LIBRARY_PATH"] = str(fallback)
+        result = subprocess.run(launch, env=env)
         if result.returncode == 3:
             # A cold-start watchdog can interrupt the very first launch on a new simulator.
             # Allow one local relaunch, never a rebuild or an Actions rerun.
             time.sleep(10)
-            subprocess.run(launch, check=True)
+            subprocess.run(launch, check=True, env=env)
         else:
             result.check_returncode()
         data = Path(sim("get_app_container", udid, bundle, "data")) / "Library/Application Support"
