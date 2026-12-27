@@ -37,9 +37,31 @@ private final class StudyController: UIViewController, WKNavigationDelegate, WKS
     private var browser: WKWebView!
     private var library: AudioLibrary!
 
+    private var started = false
+    private let loading = UILabel()
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
+        loading.frame = view.bounds
+        loading.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        loading.textAlignment = .center
+        loading.textColor = .secondaryLabel
+        loading.text = "正在打开本机题库…"
+        view.addSubview(loading)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !started else { return }
+        started = true
+        // Let UIKit finish the initial presentation before starting WebKit.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            self?.openPractice()
+        }
+    }
+
+    private func openPractice() {
         do {
             try FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
             var downloads = audio
@@ -48,10 +70,7 @@ private final class StudyController: UIViewController, WKNavigationDelegate, WKS
             try downloads.setResourceValues(flags)
             library = try AudioLibrary(bundle: site)
         } catch {
-            let message = UILabel(frame: view.bounds)
-            message.textAlignment = .center
-            message.text = "无法打开本地题库，请检查安装包和剩余空间。"
-            view.addSubview(message)
+            loading.text = "无法打开本地题库，请检查安装包和剩余空间。"
             return
         }
         let config = WKWebViewConfiguration()
@@ -62,6 +81,7 @@ private final class StudyController: UIViewController, WKNavigationDelegate, WKS
         browser.navigationDelegate = self
         browser.scrollView.contentInsetAdjustmentBehavior = .never
         browser.translatesAutoresizingMaskIntoConstraints = false
+        loading.removeFromSuperview()
         view.addSubview(browser)
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
@@ -158,7 +178,8 @@ private final class StudyController: UIViewController, WKNavigationDelegate, WKS
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.host == "local",
+        guard message.frameInfo.isMainFrame, let origin = message.frameInfo.request.url ?? browser.url,
+              origin.scheme == "cet", origin.host == "local",
               let text = message.body as? String,
               let row = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? Object,
               let op = row["op"] as? String, let id = row["id"] as? Int else { return }

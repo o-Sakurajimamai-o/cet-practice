@@ -9,7 +9,7 @@ desktop = [
     for p, r, a in [
         ("Windows-x64", "windows-2025", "x64"),
         ("macOS-arm64", "macos-15", "arm64"),
-        ("macOS-x86_64", "macos-15-intel", "x64"),
+        ("macOS-x86_64", "macos-15-intel", "x86_64"),
     ] for e in ("NoAudio", "WithAudio")
 ]
 mobile = [

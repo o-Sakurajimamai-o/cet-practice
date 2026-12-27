@@ -29,9 +29,11 @@ def sim(*args):
 
 def build(platform, sdk):
     dest = work / sdk
+    signing = (["CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO"] if sdk == "iphoneos"
+               else ["CODE_SIGNING_ALLOWED=YES", "CODE_SIGN_IDENTITY=-", "CODE_SIGNING_REQUIRED=YES"])
     run("xcodebuild", "-project", "CETPractice.xcodeproj", "-scheme", "CETPractice",
         "-configuration", "Release", "-destination", "generic/platform=" + platform,
-        "-derivedDataPath", str(dest), "CODE_SIGNING_ALLOWED=NO", "CODE_SIGNING_REQUIRED=NO",
+        "-derivedDataPath", str(dest), *signing,
         "ARCHS=arm64", "ONLY_ACTIVE_ARCH=NO", "build")
     return dest / f"Build/Products/Release-{sdk}/CETPractice.app"
 
@@ -50,6 +52,7 @@ with zipfile.ZipFile(ipa, "w", zipfile.ZIP_DEFLATED, compresslevel=7) as z:
             z.write(file, "Payload/CETPractice.app/" + file.relative_to(app).as_posix())
 
 sim_app = build("iOS Simulator", "iphonesimulator")
+run("codesign", "--verify", "--strict", str(sim_app))
 devices = json.loads(sim("list", "devices", "available", "--json"))["devices"]
 for family in ("iPhone", "iPad"):
     # Prefer the runtime shipped with Xcode; avoid incompatible newer device profiles.
@@ -62,8 +65,20 @@ for family in ("iPhone", "iPad"):
     print("Testing", family, udid, flush=True)
     try:
         sim("bootstatus", udid, "-b")
+        # SpringBoard and WebKit are still initializing after a fresh runtime boot.
+        time.sleep(12)
         sim("install", udid, str(sim_app))
-        sim("launch", udid, bundle, "--verify-cet")
+        print("Installed", family, flush=True)
+        launch = ["xcrun", "simctl", "launch", "--terminate-running-process",
+                  "--stderr=" + str(work / f"{family}.stderr"), udid, bundle, "--verify-cet"]
+        result = subprocess.run(launch)
+        if result.returncode == 3:
+            # A cold-start watchdog can interrupt the very first launch on a new simulator.
+            # Allow one local relaunch, never a rebuild or an Actions rerun.
+            time.sleep(10)
+            subprocess.run(launch, check=True)
+        else:
+            result.check_returncode()
         data = Path(sim("get_app_container", udid, bundle, "data")) / "Library/Application Support"
         marker = data / "smoke.txt"
         for _ in range(120):
@@ -75,6 +90,14 @@ for family in ("iPhone", "iPad"):
             time.sleep(1)
         else:
             raise RuntimeError(marker.read_text() if marker.exists() else "No launch marker")
+    except Exception:
+        stderr = work / f"{family}.stderr"
+        if stderr.exists():
+            print(stderr.read_text(errors="replace")[-2400:])
+        subprocess.run(["xcrun", "simctl", "spawn", udid, "log", "show", "--last", "3m",
+                        "--style", "compact", "--predicate",
+                        'process == "CETPractice" AND (messageType == error OR messageType == fault)'])
+        raise
     finally:
         subprocess.run(["xcrun", "simctl", "io", udid, "screenshot", str(work / f"{family}.png")])
         subprocess.run(["xcrun", "simctl", "shutdown", udid])
