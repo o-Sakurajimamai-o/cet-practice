@@ -1,0 +1,48 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 56;
+ objects = {
+  C10000000000000000000001 = {
+   isa = PBXProject;
+   attributes = { LastUpgradeCheck = 1600; };
+   buildConfigurationList = C10000000000000000000002;
+   compatibilityVersion = "Xcode 14.0";
+   developmentRegion = "zh-Hans";
+   knownRegions = ("zh-Hans", Base, en);
+   mainGroup = C10000000000000000000003;
+   productRefGroup = C10000000000000000000004;
+   projectDirPath = "";
+   projectRoot = "";
+   targets = (C10000000000000000000005,);
+  };
+  C10000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (C10000000000000000000006,C10000000000000000000007,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  C10000000000000000000003 = {isa = PBXGroup; children = (C10000000000000000000008,C10000000000000000000009,C10000000000000000000010,C10000000000000000000020,C10000000000000000000004,); sourceTree = "<group>"; };
+  C10000000000000000000004 = {isa = PBXGroup; children = (C10000000000000000000011,); name = Products; sourceTree = "<group>"; };
+  C10000000000000000000005 = {
+   isa = PBXNativeTarget;
+   buildConfigurationList = C10000000000000000000012;
+   buildPhases = (C10000000000000000000013,C10000000000000000000014,C10000000000000000000015,);
+   buildRules = (); dependencies = (); name = CETPractice; productName = CETPractice;
+   productReference = C10000000000000000000011; productType = "com.apple.product-type.application";
+  };
+  C10000000000000000000006 = {isa = XCBuildConfiguration; name = Debug; buildSettings = { SDKROOT = iphoneos; SWIFT_VERSION = 5.0; IPHONEOS_DEPLOYMENT_TARGET = 16.4; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; CLANG_ENABLE_MODULES = YES; }; };
+  C10000000000000000000007 = {isa = XCBuildConfiguration; name = Release; buildSettings = { SDKROOT = iphoneos; SWIFT_VERSION = 5.0; IPHONEOS_DEPLOYMENT_TARGET = 16.4; SWIFT_COMPILATION_MODE = wholemodule; CLANG_ENABLE_MODULES = YES; }; };
+  C10000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+  C10000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+  C10000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = folder; path = site; sourceTree = "<group>"; };
+  C10000000000000000000020 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+  C10000000000000000000011 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CETPractice.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  C10000000000000000000012 = {isa = XCConfigurationList; buildConfigurations = (C10000000000000000000016,C10000000000000000000017,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  C10000000000000000000013 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (C10000000000000000000018,); runOnlyForDeploymentPostprocessing = 0; };
+  C10000000000000000000014 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  C10000000000000000000015 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (C10000000000000000000019,C10000000000000000000021,); runOnlyForDeploymentPostprocessing = 0; };
+  C10000000000000000000016 = {isa = XCBuildConfiguration; name = Debug; buildSettings = { ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Info.plist; PRODUCT_BUNDLE_IDENTIFIER = io.github.cetpractice.mobile; PRODUCT_NAME = "$(TARGET_NAME)"; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; }; };
+  C10000000000000000000017 = {isa = XCBuildConfiguration; name = Release; buildSettings = { ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Info.plist; PRODUCT_BUNDLE_IDENTIFIER = io.github.cetpractice.mobile; PRODUCT_NAME = "$(TARGET_NAME)"; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; }; };
+  C10000000000000000000018 = {isa = PBXBuildFile; fileRef = C10000000000000000000008; };
+  C10000000000000000000019 = {isa = PBXBuildFile; fileRef = C10000000000000000000010; };
+  C10000000000000000000021 = {isa = PBXBuildFile; fileRef = C10000000000000000000020; };
+ };
+ rootObject = C10000000000000000000001;
+}

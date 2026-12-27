@@ -1,5 +1,27 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import Icon from './Icon'
+import { mobile, native } from '../mobile/platform'
+
+// WebView media decoders may bypass custom URL handlers for byte-range reads.
+// Open one verified local track as a seekable blob and release it on navigation.
+async function readLocalTrack(src: string) {
+  if (location.protocol !== 'cet:') {
+    const response = await fetch(src)
+    if (!response.ok) throw new Error('无法读取听力')
+    return response.blob()
+  }
+  const id = src.split('/').pop()!.split('.')[0]
+  const chunks: BlobPart[] = []
+  let offset = 0
+  while (true) {
+    const chunk = await native('audioChunk', {id,offset})
+    if (!chunk) break
+    const bytes = Uint8Array.from(atob(chunk), c => c.charCodeAt(0))
+    chunks.push(bytes)
+    offset += bytes.length
+  }
+  return new Blob(chunks, {type:'audio/mp4'})
+}
 
 export type ListeningCue = { number: number; from: number; to: number; start: number; estimated?: boolean }
 export type ListeningCueSet = { duration: number; cues: ListeningCue[] }
@@ -43,6 +65,19 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, {
   const onPosRef = useRef(onPos)
   onPosRef.current = onPos
   const [error, setError] = useState('')
+  const [local, setLocal] = useState<{src:string; url:string}>()
+  const source = mobile ? (local && local.src === src ? local.url : undefined) : src
+  useEffect(() => {
+    if (!mobile || !src) return
+    let live = true
+    let url = ''
+    readLocalTrack(src).then(blob => {
+      if (!live) return
+      url = URL.createObjectURL(blob)
+      setLocal({src,url})
+    }).catch(() => { if (live) setError('无法读取本地音频，请在听力下载中重新下载。') })
+    return () => { live = false; if (url) URL.revokeObjectURL(url) }
+  }, [src])
 
   useLayoutEffect(() => {
     const a = ref.current
@@ -141,7 +176,7 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, {
   if (!hasAudio || !src) {
     return (
       <div className="audio-bar no-audio-bar">
-        <span className="no-audio"><Icon name="alert" size={17}/>{noAudioEdition ? '当前为无听力音频版，题目、录音原文和解析仍可使用。需要播放时请下载附听力版。' : '本套次缺少听力音频文件，无法播放（听力题仍可练习）'}</span>
+        <span className="no-audio"><Icon name="alert" size={17}/>{noAudioEdition ? '当前为无听力音频版，题目、录音原文和解析仍可使用。可在听力下载页管理音频。' : '本套次缺少听力音频文件，无法播放（听力题仍可练习）'}</span>
       </div>
     )
   }
@@ -206,7 +241,7 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, {
     <div className="audio-bar">
       <audio
         ref={ref}
-        src={src}
+        src={source || undefined}
         preload="metadata"
         onError={() => setError('音频加载失败，请检查本地音频文件。')}
         onPlay={() => setPlaying(true)}
@@ -249,7 +284,7 @@ const AudioPlayer = forwardRef<AudioPlayerHandle, {
         }}
         onEnded={e => { setPlaying(false); setSegment(null); onPosRef.current(e.currentTarget.currentTime) }}
       />
-      <button className={`play${playing ? ' playing' : ''}`} disabled={paused} onClick={toggle} aria-label={playing ? '暂停' : '播放'}><Icon name={playing ? 'pause' : 'play'} size={18}/></button>
+      <button className={`play${playing ? ' playing' : ''}`} disabled={paused || !source} onClick={toggle} aria-label={playing ? '暂停' : '播放'}><Icon name={playing ? 'pause' : 'play'} size={18}/></button>
       <div className="audio-main">
         <div className="audio-caption">
           <span>

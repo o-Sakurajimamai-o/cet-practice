@@ -38,6 +38,11 @@ internal static class LauncherStub
                 return Launch(packagedApp, BuildArguments(null, args), baseDir, false, waitForExit);
             }
 
+            if (File.Exists(Path.Combine(baseDir, "desktop-rust", "Cargo.toml")))
+            {
+                return Launch(Path.Combine(baseDir, "Start-App.bat"), BuildArguments(null, args), baseDir, true, waitForExit);
+            }
+
             if (File.Exists(devElectron) && File.Exists(devMainJs))
             {
                 return Launch(devElectron, BuildArguments(desktopDir, args), baseDir, false, waitForExit);

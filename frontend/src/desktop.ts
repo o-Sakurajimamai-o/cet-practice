@@ -6,6 +6,10 @@ export interface DesktopNavState {
   canGoForward: boolean
 }
 
+export interface DesktopWindowState {
+  maximized: boolean
+}
+
 export interface DesktopInfo {
   electronVersion: string
   chromeVersion: string
@@ -15,9 +19,13 @@ export interface DesktopInfo {
 }
 
 export interface CetDesktopAPI {
+  rust?: boolean
   isDesktop: boolean
   platform: string
   setTheme(theme: Theme): void
+  windowAction?(action: 'minimize' | 'maximize' | 'close'): void
+  getWindowState?(): Promise<DesktopWindowState>
+  onWindowState?(cb: (state: DesktopWindowState) => void): () => void
   pickDirectory(title?: string, defaultPath?: string): Promise<string | null>
   openPath(dirPath: string): Promise<{ ok: boolean; error?: string }>
   openExternal(url: string): Promise<boolean>
@@ -31,6 +39,7 @@ export interface CetDesktopAPI {
 
 declare global {
   interface Window {
+    cetPreview?: boolean
     cetDesktop?: CetDesktopAPI
   }
 }

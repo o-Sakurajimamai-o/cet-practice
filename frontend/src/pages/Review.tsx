@@ -1,13 +1,15 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { wrongBook, favoritesList, historyList, createRedo, allMarks, deleteMark } from '../api'
+import { mobile, native } from '../mobile/platform'
+import { coachEnabled } from '../features'
 import Icon from '../components/Icon'
 
 const QuestionDetailModal = lazy(() => import('../components/QuestionDetailModal'))
 import { KIND_CN, exportFileName, filterMarks, formatTime, groupMarks, keyOf, kind, locationLabel, markItems, markStats, marksCsv, paperLabel, sectionLabel, vocabularyText, type Bucket } from '../markStats'
 import { EXAM_NAME, examOf, groupLabel, paperTitle, readExam, saveExam, sectionLabel as sectionName, type Exam } from '../exam'
 
-const EXAM_SWITCH: [Exam, string][] = [['cet4', '英语四级 CET-4'], ['cet6', '英语六级 CET-6'], ['kaoyan', '考研英语'], ['ielts', '雅思 IELTS'], ['toefl', '托福 TOEFL']]
+const EXAM_SWITCH: [Exam, string][] = [['cet4', '英语四级 CET-4'], ['cet6', '英语六级 CET-6'], ['kaoyan', '考研英语']]
 // CET rows have no exam_type and keep their original look (raw paper key, API label, listening placeholder);
 // kaoyan rows name the paper and the part, and use the API preview because many kaoyan stems are placeholders.
 const isKaoyan = (row: any) => examOf(row) === 'kaoyan'
@@ -58,9 +60,18 @@ function MarkText({ text, className }: { text: string; className: string }) {
 }
 const WIDE = '(min-width: 901px)'
 
+const REVIEW_TABS = ['wrong', 'fav', 'history', 'marks'] as const
+type ReviewTab = typeof REVIEW_TABS[number]
+const parseReviewTab = (v: string | null): ReviewTab => (REVIEW_TABS.includes(v as ReviewTab) ? (v as ReviewTab) : 'wrong')
+
 export default function Review() {
   const nav = useNavigate()
-  const [tab, setTab] = useState<'wrong' | 'fav' | 'history' | 'marks'>('wrong')
+  const [searchParams] = useSearchParams()
+  const [tab, setTab] = useState<ReviewTab>(() => parseReviewTab(searchParams.get('tab')))
+  useEffect(() => {
+    const q = searchParams.get('tab')
+    if (q) setTab(parseReviewTab(q))
+  }, [searchParams])
   const [wrong, setWrong] = useState<any[] | null>(null)
   const [favs, setFavs] = useState<any[]>([])
   const [hist, setHist] = useState<any[]>([])
@@ -151,6 +162,11 @@ export default function Review() {
     if (!marksFiltered.length) return
     const scope = markQuery.trim() ? `筛选出的 ${marksFiltered.length} 条标记` : `全部 ${marksFiltered.length} 条标记`
     try {
+      if (mobile && type !== 'copy') {
+        await native('export', {name:exportFileName(exam,type === 'csv' ? 'detail' : 'vocab'), content:type === 'csv' ? marksCsv(marksFiltered,markCounts) : vocabularyText(marksFiltered)})
+        exportNote('已完成导出操作')
+        return
+      }
       if (type === 'csv') { download(exportFileName(exam, 'detail'), marksCsv(marksFiltered, markCounts), 'text/csv;charset=utf-8'); exportNote(`已下载 CSV（${scope}）`); return }
       const text = vocabularyText(marksFiltered), n = text ? text.trimEnd().split('\n').length : 0
       if (type === 'txt') { download(exportFileName(exam, 'vocab'), text, 'text/plain;charset=utf-8'); exportNote(`已下载生词表 TXT，共 ${n} 项（来自${scope}）`); return }
@@ -244,7 +260,7 @@ export default function Review() {
 
       {tab === 'history' && (
         <div className="table-wrap"><table className="list">
-          <thead><tr><th>交卷时间</th><th>试卷</th><th>模式</th><th>正确</th><th>错误</th><th>正确率</th>{exam === 'kaoyan' && <th title={SCORE_RULE}>参考分</th>}<th aria-label="操作"></th></tr></thead>
+          <thead><tr><th>交卷时间</th><th>试卷</th><th>模式</th><th>正确</th><th>错误</th><th>客观正确率</th>{coachEnabled && (exam === 'cet6' || exam === 'cet4') && <th>练习分</th>}{exam === 'kaoyan' && <th title={SCORE_RULE}>参考分</th>}<th aria-label="操作"></th></tr></thead>
           <tbody>
             {histShown.map((h) => (
               <tr key={h.id}>
@@ -254,11 +270,12 @@ export default function Review() {
                 <td className="num ok-text">{h.correct}</td>
                 <td className="num bad-text">{h.wrong}</td>
                 <td>{h.accuracy != null ? <div className="acc"><div className="progress-track"><span style={{ width: `${h.accuracy * 100}%` }}/></div><span>{(h.accuracy * 100).toFixed(1)}%</span></div> : '—'}</td>
+                {coachEnabled && (exam === 'cet6' || exam === 'cet4') && <td className="num nowrap">{h.practice_score ? <span title="已计分题目，含 AI 批改">{h.practice_score.earned} / {h.practice_score.covered}</span> : '—'}</td>}
                 {exam === 'kaoyan' && <td className="num nowrap">{h.score?.total ? <span title={SCORE_RULE}><b>{h.score.earned}</b> / {h.score.total}</span> : <span className="muted" title="只有 2005 年起的整卷练习计算参考分；其余只看正确率">—</span>}</td>}
                 <td><button className="ghost sm" onClick={() => nav(`/practice/${h.id}`)}>查看<Icon name="chevron" size={14}/></button></td>
               </tr>
             ))}
-            {!histShown.length && <tr><td colSpan={exam === 'kaoyan' ? 8 : 7}><div className="empty-state"><Icon name="clock" size={32}/><h3>暂无已完成练习</h3><p>交卷后的练习会记录在这里。</p></div></td></tr>}
+            {!histShown.length && <tr><td colSpan={['cet4','cet6','kaoyan'].includes(exam) ? 8 : 7}><div className="empty-state"><Icon name="clock" size={32}/><h3>暂无已完成练习</h3><p>交卷后的练习会记录在这里。</p></div></td></tr>}
           </tbody>
         </table></div>
       )}

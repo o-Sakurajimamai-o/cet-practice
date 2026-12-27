@@ -227,6 +227,7 @@ async function ensureBackend() {
       ...process.env,
       PYTHONUTF8: '1',
       PYTHONUNBUFFERED: '1',
+      ...(IS_SMOKE_TEST ? { CET_AUTO_MERGE: '0' } : {}),
     },
   });
   backendManaged = true;

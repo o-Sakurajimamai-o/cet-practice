@@ -70,13 +70,15 @@ def _release(info, target, edition):
         return None
     offer = {"tag": tag, "size": 0}
     if target and edition in ("NoAudio", "WithAudio"):
+        # The launcher now resolves installed media separately from the app edition.
+        light = f"CET-Practice-{tag}-{target[1]}-NoAudio.zip"
         name = f"CET-Practice-{tag}-{target[1]}-{edition}.zip"
-        for asset in info.get("assets", []):
+        for asset in sorted(info.get("assets", []), key=lambda a: a.get("name") != light):
             digest = asset.get("digest") or ""
-            if (asset.get("name") == name and asset.get("state") == "uploaded"
+            if (asset.get("name") in (light, name) and asset.get("state") == "uploaded"
                     and re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
                     and 0 < asset["size"] < LIMIT):
-                offer.update(name=name, size=asset["size"], sha256=digest[7:], nonce=secrets.token_hex(24))
+                offer.update(name=asset["name"], size=asset["size"], sha256=digest[7:], nonce=secrets.token_hex(24))
                 break
     return offer
 

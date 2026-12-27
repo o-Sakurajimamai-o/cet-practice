@@ -8,8 +8,17 @@ from pathlib import Path
 
 DB_PATH = Path(os.environ.get("CET6_DB_PATH", Path(__file__).resolve().parents[2] / "data" / "cet6.db"))
 
+REVIEW_DELAYS = (600, 86400, 3*86400, 7*86400, 14*86400, 30*86400)
+
 SCHEMA = """
 PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS coach_words (
+    exam TEXT NOT NULL,
+    word TEXT NOT NULL,
+    stage INTEGER NOT NULL CHECK(stage BETWEEN 0 AND 5),
+    due INTEGER NOT NULL,
+    PRIMARY KEY(exam, word)
+);
 CREATE TABLE IF NOT EXISTS text_marks (
     id TEXT PRIMARY KEY,
     paper_key TEXT NOT NULL,

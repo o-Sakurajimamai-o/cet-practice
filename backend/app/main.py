@@ -5,8 +5,10 @@
 from __future__ import annotations
 
 import hmac
+import logging
 import math
 import os
+import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -17,9 +19,11 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
-from . import db, seed_upgrade
+from . import db, db_merge, seed_upgrade
 from .common import _safe_source_path
 from .version import APP_VERSION, BRAND_NAME
+
+logger = logging.getLogger(__name__)
 
 PROJECT = Path(os.environ.get("CET6_PROJECT_DIR", Path(__file__).resolve().parents[2]))
 ROOT = Path(os.environ.get("CET_RESOURCE_ROOT", os.environ.get("CET6_RESOURCE_ROOT", PROJECT / "resources")))
@@ -30,12 +34,34 @@ AUDIO_EDITION = os.environ.get("CET_AUDIO_EDITION", "WithAudio")
 
 def startup() -> None:
     db.init_db()
+    if getattr(sys, "frozen", False) and sys.platform in ("win32", "darwin"):
+        from .listening import reuse_staged_audio
+        mac = sys.platform == "darwin"
+        binary = Path(sys.executable).resolve()
+        parent = binary.parents[2].parent if mac else binary.parent
+        active = binary.parents[2] / "Contents/Resources/resources" if mac else PROJECT / "resources"
+        if active.is_dir():
+            try:
+                reuse_staged_audio(parent, active, mac=mac)
+            except OSError:
+                logger.warning("Retaining update audio copies", exc_info=True)
+    if sys.platform == "darwin" and getattr(sys, "frozen", False):
+        from .listening import recover_mac_audio
+        try:
+            recover_mac_audio(Path(sys.executable).resolve().parents[2].parent)
+        except OSError:
+            logger.exception("Unable to reuse previous app audio")
     if os.environ.get("CET6_SEED_DB"):
         seed_upgrade.upgrade_from_seed(
             db.DB_PATH,
             Path(os.environ["CET6_SEED_DB"]),
             fresh=os.environ.get("CET6_FRESH_DATABASE") == "1",
         )
+    if os.environ.get("CET_AUTO_MERGE") == "1":
+        try:
+            db_merge.run_startup_auto_merge(db.DB_PATH)
+        except Exception:
+            logger.exception("Startup auto-merge failed; continuing launch with current database")
 
 
 @asynccontextmanager
@@ -91,9 +117,11 @@ def local_shutdown(request: Request):
     return JSONResponse({"stopping": True}, background=BackgroundTask(setattr, server, "should_exit", True))
 
 
-from .routers import backup, dictionary, marks, media, packs, papers, review, sessions, settings, updates  # noqa: E402
+from .routers import backup, coach, dictionary, marks, media, papers, review, sessions, settings, updates  # noqa: E402
 
-for _router in (papers.router, sessions.router, review.router, marks.router, backup.router, media.router, settings.router, dictionary.router, packs.router, updates.router):
+if not getattr(sys, "frozen", False):
+    app.include_router(coach.router)
+for _router in (papers.router, sessions.router, review.router, marks.router, backup.router, media.router, settings.router, dictionary.router, updates.router):
     app.include_router(_router)
 
 if FRONTEND_DIST.exists():

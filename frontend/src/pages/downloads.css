@@ -1,0 +1,41 @@
+.downloads-page { max-width: 920px; margin-inline: auto; }
+.downloads-page .page-heading p a { margin-left: .5em; }
+.dl-exams { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.dl-overview { padding: 17px 20px; min-width:0; }
+.dl-overview.chosen { border-color: var(--primary); box-shadow: var(--ring); }
+.dl-overview .dl-exam { width:100%; padding:0; text-align:left; justify-content:space-between; font-size:19px; border:0; background:none; color:var(--text); }
+.dl-overview.chosen .dl-exam { color:var(--primary-ink); }
+.dl-overview small,.dl-track small { display:block; font-size:13px; color:var(--muted); margin-top:3px; font-weight:400; }
+.dl-overview .progress-track { margin:16px 0; height:6px; width:100%; }
+.dl-batch { width:100%; color:var(--primary-ink); background:var(--primary-soft); border-color:transparent; }
+.dl-storage { color:var(--muted); font-size:13px; margin:12px 0; }
+.dl-storage button { color:var(--primary); }
+.dl-overview .dl-batch span {white-space:nowrap}
+.dl-row,.dl-picker,.dl-confirm { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.dl-queue,.dl-year { padding:12px 20px; margin-bottom:16px; }
+.dl-queue progress { width:100%; margin-top:10px; height:6px; accent-color:var(--primary); }
+.dl-picker { position:sticky; top:var(--titlebar-h,0px); background:var(--bg); z-index:8; padding:12px 0; margin-bottom:4px; }
+.dl-picker h2 { font-size:19px; margin:0; }
+.dl-picker button { margin-left:auto; }
+.dl-row { justify-content:space-between; padding-block:8px; }
+.dl-row h3 { font-size:16px; margin:0; }
+.dl-track { border-top:1px solid var(--border); }
+.dl-track label { flex:1 1 auto; display:flex; gap:12px; align-items:center; min-height:46px; cursor:pointer; font-weight:550; }
+.dl-track input { width:18px; height:18px; margin:0; accent-color:var(--primary); }
+.dl-track label svg { color:var(--success); }
+.dl-confirm { width:100%; padding:12px; background:var(--warning-soft); border-radius:var(--radius-sm); }
+.dl-confirm span { flex:1 1 220px; }
+@media(max-width:620px) {
+  .dl-exams { gap:10px; }
+  .dl-overview { padding:12px 10px; }
+  .dl-overview .dl-exam { font-size:16px; }
+  .dl-overview .dl-batch { white-space:normal; padding:6px; min-height:52px; line-height:1.5; }
+  .dl-overview .dl-batch { flex-direction:column; gap:0; }
+  .dl-batch svg { display:none; }
+  .dl-picker { top:0; gap:6px; }
+  .dl-picker button { flex-basis:100%; }
+  .dl-year,.dl-queue { padding:8px 12px; }
+  .downloads-page button.sm { min-height:42px; }
+  .dl-track label { gap:8px; }
+}
+@media(max-width:370px) { .dl-exams { grid-template-columns:1fr; } }

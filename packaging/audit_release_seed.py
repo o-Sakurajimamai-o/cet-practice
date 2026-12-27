@@ -13,6 +13,8 @@ def audit(path):
     with sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True) as db:
         assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
         assert not db.execute('PRAGMA foreign_key_check').fetchall()
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='coach_words'").fetchone():
+            assert not db.execute('SELECT 1 FROM coach_words LIMIT 1').fetchone(), "coach_words"
         for table in PRIVATE:
             assert db.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0] == 0, table
         for table, in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall():

@@ -155,7 +155,8 @@ try:
             page.locator('.exam-card:not(.kaoyan) .paper-action').first.click()
             page.wait_for_selector('.qcard')
             if args.edition == 'NoAudio':
-                check('no-audio edition explains absence', page.get_by_text('当前为无听力音频版', exact=False).count() > 0)
+                page.get_by_text('本套听力尚未下载', exact=False).first.wait_for()
+                check('no-audio edition explains absence', page.locator('.audio-get').first.is_visible())
             else:
                 page.wait_for_function('() => document.querySelector("audio")?.readyState >= 2', timeout=45000)
                 check('browser decodes listening audio', page.locator('audio').evaluate('(a) => a.duration > 0'))

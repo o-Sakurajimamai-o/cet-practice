@@ -50,14 +50,14 @@ export default function MaterialPanel({
   if (!mat) return <div className="card material-card muted">该题型无共享材料。</div>
   const c = mat.content || {}
 
-  const diagramBlock = (c.diagram_url || c.diagram_svg) ? (
+  const safeDiagramUrl = typeof c.diagram_url === 'string' && c.diagram_url.startsWith('/api/pack-media/') ? c.diagram_url : ''
+  const safeDiagramSvgSrc = typeof c.diagram_svg === 'string' && c.diagram_svg.trim()
+    ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(c.diagram_svg)}`
+    : ''
+  const diagramBlock = (safeDiagramUrl || safeDiagramSvgSrc) ? (
     <div className="diagram-box" data-mark-skip>
       <div className="diagram-title"><Icon name="layers" size={14}/>{c.diagram_title || '地图 / 图表参考'}</div>
-      {c.diagram_url ? (
-        <img className="diagram-img" src={c.diagram_url} alt={c.diagram_title || '地图或图表'} />
-      ) : (
-        <div className="diagram-svg" dangerouslySetInnerHTML={{ __html: c.diagram_svg }} />
-      )}
+      <img className="diagram-img" src={safeDiagramUrl || safeDiagramSvgSrc} alt={c.diagram_title || '地图或图表'} />
     </div>
   ) : null
 

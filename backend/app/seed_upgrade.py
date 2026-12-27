@@ -33,6 +33,9 @@ def upgrade_from_seed(database: Path, seed: Path, *, fresh: bool = False) -> boo
         public.row_factory = sqlite3.Row
         if public.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise RuntimeError("Bundled question bank is corrupt")
+        if public.execute("SELECT 1 FROM sqlite_master WHERE name='coach_words'").fetchone():
+            if public.execute("SELECT 1 FROM coach_words LIMIT 1").fetchone():
+                raise RuntimeError("Bundled question bank contains personal word records")
         for table in (*PRIVATE_TABLES, "meta"):
             if public.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]:
                 raise RuntimeError("Bundled question bank contains non-public records")

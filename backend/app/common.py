@@ -384,10 +384,9 @@ def _safe_source_path(rel_path: str, root: Path | None = None) -> Path:
 
 
 def _audio_available(path) -> bool:
-    if get_audio_edition() == "NoAudio" or not path:
-        return False
+    from .listening import locate
     try:
-        return _safe_source_path(path).is_file()
+        return locate(path) is not None
     except (HTTPException, OSError):
         return False
 
@@ -395,7 +394,7 @@ def _audio_available(path) -> bool:
 class TextMark(BaseModel):
     id: str = Field(min_length=1, max_length=64)
     paper_key: str = Field(min_length=1, max_length=100)
-    section: Literal["listening", "cloze", "matching", "reading1", "reading2", "writing", "translation"]
+    section: Literal["listening", "cloze", "matching", "reading1", "reading2", "reading3", "writing", "translation"]
     passage_index: int = Field(ge=0, le=999999)
     start_offset: int = Field(ge=0, le=1000000)
     end_offset: int = Field(ge=1, le=1000000)

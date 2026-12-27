@@ -65,7 +65,10 @@ class Updates(unittest.TestCase):
         (self.home/"_internal/CET-Updater.exe").write_text("worker")
         (self.home/"CET-Practice.exe").write_text("old")
         (self.home/"settings.json").write_text("custom")
-        (self.home/"data").mkdir()
+        (self.home/"resources").mkdir()
+        (self.home/"resources/custom.m4a").write_bytes(b"custom")
+        (self.home/"data/listening").mkdir(parents=True)
+        (self.home/"data/listening/old.m4a").write_bytes(b"downloaded")
         (self.home/"data/cet6.db").write_text("personal")
         with patch.object(u, "_open", side_effect=lambda *args: BytesIO(payload)):
             u._download(offer, self.target)
@@ -79,6 +82,8 @@ class Updates(unittest.TestCase):
         self.assertEqual((u._stage/"previous/CET-Practice.exe").read_text(), "old")
         self.assertEqual((self.home/"data/cet6.db").read_text(), "personal")
         self.assertEqual((self.home/"settings.json").read_text(), "custom")
+        self.assertEqual((self.home/"resources/custom.m4a").read_bytes(), b"custom")
+        self.assertEqual((self.home/"data/listening/old.m4a").read_bytes(), b"downloaded")
 
     def test_prevent_path_escape(self):
         archive = self.home/"test.zip"

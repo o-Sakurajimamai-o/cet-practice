@@ -16,7 +16,8 @@ package = PROJECT / 'dist/CET-Practice'
 assert (package / '英语研习室.exe').is_file()
 assert (package / 'CET-Practice.exe').is_file()
 assert (package / 'desktop/CET-Practice-App.exe').is_file()
-assert (package / 'desktop/resources/app/main.js').is_file()
+if (package / 'desktop/resources').exists():
+    assert (package / 'desktop/resources/app/main.js').is_file()
 verify_seed(package / '_internal/seed/cet6.db')
 assert len(list((package / 'resources').rglob('*.m4a'))) == (76 if edition == 'WithAudio' else 0)
 assert not (package / 'data/cet6.db').exists()

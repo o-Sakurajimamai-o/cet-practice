@@ -1,4 +1,5 @@
 /** API 访问层：全部后端接口的薄封装。 */
+import { mobile } from './mobile/platform'
 import type { Exam } from './exam'
 
 export class ApiError extends Error {
@@ -6,8 +7,10 @@ export class ApiError extends Error {
 }
 
 export async function api<T = any>(path: string, init?: RequestInit): Promise<T> {
+  if (mobile) return (await import('./mobile/service')).offline(path,init)
   const headers = new Headers(init?.headers)
   if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  if (!headers.has('X-CET-Request')) headers.set('X-CET-Request', '1')
   const r = await fetch(path, {
     ...init,
     headers,
@@ -60,10 +63,70 @@ export const historyList = () => api('/api/history?limit=1000')
 export const reportApi = (exam?: Exam) => api(`/api/report${exam ? `?exam=${encodeURIComponent(exam)}` : ''}`)
 export const backupImport = (data: object, merge: boolean) =>
   api(`/api/backup/import?merge=${merge}`, { method: 'POST', body: JSON.stringify({ data }) })
+
+export interface AutoMergeSource {
+  path: string
+  db_path: string
+  source_type: 'registry' | 'sibling'
+  imported: Record<string, number>
+  skipped: Record<string, number>
+}
+
+export interface AutoMergeNoticeData {
+  id: string
+  merged_at: string
+  dismissed: boolean
+  sources: AutoMergeSource[]
+  totals: Record<string, number>
+  skipped?: Record<string, number>
+  skipped_total: number
+  settings_migrated: string[]
+}
+
+export interface DiscoveredInstall {
+  db_path: string
+  home: string
+  app_version?: string | null
+  source_type: 'registry' | 'sibling'
+  counts: Record<string, number>
+  personal_count: number
+  byo_count: number
+  latest_timestamp?: string | null
+  already_merged: boolean
+}
+
+export const getAutoMergeStatus = (): Promise<{ notice: AutoMergeNoticeData | null }> =>
+  api('/api/backup/auto-merge/status')
+export const dismissAutoMergeNotice = (): Promise<{ ok: boolean }> =>
+  api('/api/backup/auto-merge/dismiss', { method: 'POST' })
+export const discoverOldInstalls = (): Promise<{ installs: DiscoveredInstall[] }> =>
+  api('/api/backup/discover')
+export const mergeDiscoveredInstall = (dbPath: string, merge = true) =>
+  api(`/api/backup/discover/merge?merge=${merge}`, { method: 'POST', body: JSON.stringify({ db_path: dbPath }) })
+
+export async function backupImportDb(file: File, merge: boolean) {
+  const form = new FormData()
+  form.append('file', file)
+  const r = await fetch(`/api/backup/import-db?merge=${merge}`, {
+    method: 'POST',
+    headers: { 'X-CET-Request': '1' },
+    body: form,
+  })
+  if (!r.ok) {
+    let msg = `${r.status}`
+    try {
+      const detail = (await r.json()).detail
+      if (typeof detail === 'string') msg = detail
+      else if (Array.isArray(detail)) msg = detail.map((d: any) => [d.loc?.join('.'), d.msg].filter(Boolean).join('：')).join('；') || msg
+    } catch { /* ignore */ }
+    throw new ApiError(msg, r.status)
+  }
+  return r.json()
+}
 export const allMarks = (exam?: Exam) => api(`/api/marks/all${exam ? `?exam=${encodeURIComponent(exam)}` : ''}`)
 export const deleteMark = (id: string) => api(`/api/marks/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const getSettings = () => api('/api/settings')
-export const updateSettings = (body: { resource_directory?: string; pdf_resource_directory?: string }) =>
+export const updateSettings = (body: { ai_grading?: boolean; resource_directory?: string; pdf_resource_directory?: string }) =>
   api('/api/settings', { method: 'PUT', body: JSON.stringify(body) })
 
 export interface DictSuggestion {
@@ -93,24 +156,6 @@ export const dictSuggest = (q: string, limit = 8): Promise<{ query: string; sugg
 export const dictBatch = (words: string[]): Promise<{ items: Record<string, DictResult> }> =>
   api('/api/dict/batch', { method: 'POST', body: JSON.stringify({ words }) })
 
-export async function importPack(file: File): Promise<{ ok: boolean; paper_key: string; exam_type: string; title: string; question_count: number; has_audio: boolean }> {
-  const form = new FormData()
-  form.append('file', file)
-  const r = await fetch('/api/packs/import', { method: 'POST', body: form })
-  if (!r.ok) {
-    let msg = r.statusText
-    try { const d = await r.json(); msg = d.detail || msg } catch { /* ignore */ }
-    throw new ApiError(msg, r.status)
-  }
-  return r.json()
-}
-export const deletePack = (paperKey: string) =>
-  api(`/api/packs/${encodeURIComponent(paperKey)}`, { method: 'DELETE' })
-export const seedDemoPacks = (exam: 'ielts' | 'toefl' | 'all' = 'all') =>
-  api(`/api/packs/seed-demo?exam=${encodeURIComponent(exam)}`, { method: 'POST' })
-export const packTemplateUrl = (exam: 'ielts' | 'toefl') => `/api/packs/template?exam=${encodeURIComponent(exam)}`
-
-/** Kaoyan answer-check statuses (CONTRACT §4) as the API counts them, in display order; `manual` = a local correction. */
 export const ANSWER_CHECK_ORDER = ['external_agree', 'disputed_resolved', 'disputed_unresolved', 'source_only', 'manual'] as const
 export type AnswerCheckStatus = typeof ANSWER_CHECK_ORDER[number]
 /** Badge text, identical to the backend `label`. Reference answers are never called 官方 or 标准. */

@@ -275,12 +275,6 @@ html[data-theme='dark'] .hero.cet4 { --hero-from: #073846; --hero-via: #0b5262; 
 .hero.kaoyan { --hero-from: #1f5a47; --hero-via: #2a6f55; --hero-to: #387f5d; --hero-glow: rgba(31, 90, 71, .7); --hero-ink: #1d4b3c; }
 html[data-theme='dark'] .hero.kaoyan { --hero-from: #0e3328; --hero-via: #154736; --hero-to: #205942; }
 .hero.kaoyan .hero-cta:hover { background: #eef7f1; border-color: #eef7f1; }
-/* 雅思: crimson-rose academy palette */
-.hero.ielts { --hero-from: #7c1d3d; --hero-via: #a1254d; --hero-to: #c83f62; --hero-glow: rgba(161, 37, 77, .65); --hero-ink: #7c1d3d; }
-html[data-theme='dark'] .hero.ielts { --hero-from: #491024; --hero-via: #631630; --hero-to: #7e213e; }
-/* 托福: oceanic royal blue palette */
-.hero.toefl { --hero-from: #173b7a; --hero-via: #1d53a8; --hero-to: #2774cc; --hero-glow: rgba(29, 83, 168, .65); --hero-ink: #173b7a; }
-html[data-theme='dark'] .hero.toefl { --hero-from: #0d234a; --hero-via: #13356d; --hero-to: #1a4b8c; }
 .hero-top { grid-area: top; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 20px; }
 .hero-main { grid-area: main; }
 .hero-card { grid-area: card; }
@@ -768,6 +762,15 @@ table.list tbody tr:hover td { background: var(--surface-2); }
 .confirm-notice b { display: block; margin-bottom: 4px; }
 .restore-result { margin-top: 20px; }
 .restore-result h3 { display: flex; align-items: center; gap: 8px; color: var(--success); }
+.discover-card { margin-top: 20px; padding: 24px 28px; }
+.discover-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.discover-head h2 { margin: 0 0 6px; font-size: 18px; }
+.discover-head p { margin: 0; max-width: 660px; line-height: 1.7; }
+.discover-empty { margin: 14px 0 0; }
+.discover-list { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.discover-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); flex-wrap: wrap; }
+.discover-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.discover-path { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; overflow-wrap: anywhere; }
 
 /* ---------- Footer ---------- */
 .workspace-footer span:first-child { font-weight: 600; color: var(--muted); }
@@ -1250,32 +1253,38 @@ html[data-theme='dark'] .dict-popover {
 .bilingual-passage .reading-paragraph-pair:last-child { margin-bottom: 0; }
 .reading-paragraph-cn { margin-top: 10px; font-family: var(--font-sans); font-size: .94em; color: var(--text-2); line-height: 1.95; text-indent: 2em; }
 
-/* ---------- Electron Desktop Titlebar ---------- */
+/* ---------- Desktop Titlebar ---------- */
 html.is-desktop { --titlebar-h: 36px; scroll-padding-top: calc(120px + var(--titlebar-h)); }
 .desktop-titlebar {
   position: fixed; top: 0; left: 0; right: 0; height: var(--titlebar-h); z-index: 120;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 0 144px 0 12px;
   background: var(--bg); border-bottom: 1px solid var(--border);
-  -webkit-app-region: drag; user-select: none;
+  app-region: drag; -webkit-app-region: drag; user-select: none;
 }
+.desktop-titlebar.is-rust { padding: 0 0 0 10px; }
 .desktop-titlebar-left, .desktop-titlebar-right {
-  display: flex; align-items: center; gap: 6px; min-width: 0;
-  -webkit-app-region: no-drag;
+  display: flex; align-items: center; gap: 5px; min-width: 0;
+  app-region: no-drag; -webkit-app-region: no-drag;
 }
+.desktop-titlebar-right { height: 100%; }
 .desktop-brand-btn {
   display: inline-flex; align-items: center; gap: 7px;
   min-height: 26px; padding: 2px 8px 2px 4px;
   border: 0; border-radius: 7px; background: transparent; color: var(--text);
-  font-size: 13px; font-weight: 650;
+  font-size: 12.5px; font-weight: 650; letter-spacing: .01em;
 }
 .desktop-brand-btn:hover { background: var(--surface-3); }
 .desktop-brand-badge {
-  display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px;
+  display: grid; place-items: center; width: 19px; height: 19px; border-radius: 5.5px;
   background: linear-gradient(135deg, #3b4bdb, #7b5cf0); color: #fff;
-  font-size: 11px; font-weight: 800; line-height: 1;
+  font-size: 10.5px; font-weight: 800; line-height: 1;
+  box-shadow: 0 1px 2px rgba(59, 75, 219, .24);
 }
-.desktop-nav-arrows { display: inline-flex; align-items: center; gap: 2px; margin-left: 4px; }
+.desktop-tb-divider {
+  width: 1px; height: 14px; background: var(--border); margin: 0 3px; flex: none;
+}
+.desktop-nav-arrows { display: inline-flex; align-items: center; gap: 2px; }
 .desktop-tb-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   min-height: 26px; min-width: 26px; padding: 0 6px;
@@ -1288,6 +1297,22 @@ html.is-desktop { --titlebar-h: 36px; scroll-padding-top: calc(120px + var(--tit
 .desktop-tb-pill { padding: 0 10px; }
 .desktop-title-sep { color: var(--border-strong); font-size: 12px; margin: 0 2px; }
 .desktop-page-title { font-size: 12.5px; font-weight: 550; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.desktop-win-controls {
+  display: inline-flex; align-items: stretch; height: 100%; margin-left: 2px;
+  app-region: no-drag; -webkit-app-region: no-drag;
+}
+.desktop-win-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 46px; min-height: 0; height: 100%; padding: 0;
+  border: 0; border-radius: 0; background: transparent; color: var(--text-2);
+  cursor: default;
+  transition: background-color .12s ease, color .12s ease;
+}
+.desktop-win-btn:hover { background: var(--surface-3); color: var(--text); }
+.desktop-win-btn:active:not(:disabled) { background: var(--border); color: var(--text); transform: none; }
+.desktop-win-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.desktop-win-btn.desktop-win-close:hover { background: #c42b1c; color: #fff; }
+.desktop-win-btn.desktop-win-close:active:not(:disabled) { background: #b22618; color: #fff; transform: none; }
 @media (max-width: 900px) {
   html.is-desktop .sidebar { top: var(--titlebar-h); }
 }
@@ -1314,20 +1339,6 @@ html.is-desktop { --titlebar-h: 36px; scroll-padding-top: calc(120px + var(--tit
 .settings-kv dd { margin: 0; font-size: 13.5px; color: var(--text); flex: 1; min-width: 200px; }
 .settings-actions-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
 .settings-appearance-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); }
-
-/* ---------- IELTS / TOEFL BYO Pack Hub ---------- */
-.pack-hub { padding: 18px 20px; margin-bottom: 20px; display: flex; flex-direction: column; gap: 12px; }
-.pack-hub-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px 20px; flex-wrap: wrap; }
-.pack-hub-head h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 6px; font-size: 16px; color: var(--text); }
-.pack-hub-head p { margin: 0; max-width: 680px; line-height: 1.6; }
-.pack-hub-head code { padding: 1px 5px; border-radius: 5px; background: var(--surface-3); font-size: 12px; }
-.pack-hub-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.pack-hub-links { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 8px; border-top: 1px dashed var(--border); }
-.pack-hub-links a { color: var(--primary); font-weight: 550; }
-.pack-hub-links a:hover { text-decoration: underline; }
-.empty-state-actions { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
-.danger-link { color: var(--danger) !important; }
-.danger-link:hover { background: var(--danger-soft) !important; }
 
 /* ---------- IELTS Question Types (T/F/NG, Y/N/NG, Fill, Map) ---------- */
 .tfng-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }

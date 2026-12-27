@@ -10,7 +10,7 @@ import { KaoyanAnalysis, KaoyanQuestionBody, choiceText, kaoyanVariant } from '.
 /** 单题卡片：按题型渲染点击作答交互；交卷后显示对错。考研题的作答区与解析由 KaoyanQuestion 渲染。 */
 export default function QuestionCard({
   q: baseQuestion, answer, onAnswer, submitted, detail, isCurrent, favorite,
-  onToggleFav, onReveal, analysisData, paragraphLabels, saving = false, kaoyanMaterial,
+  onToggleFav, onReveal, onAsk, analysisData, paragraphLabels, saving = false, kaoyanMaterial,
 }: {
   q: any
   answer: any
@@ -20,6 +20,7 @@ export default function QuestionCard({
   detail: any        // 交卷结果中的该题判定
   isCurrent: boolean
   favorite: boolean
+  onAsk?: () => void
   onToggleFav: () => Promise<void>
   onReveal: () => Promise<any>
   analysisData: any  // questionDetail 结果（含解析/材料）
@@ -324,7 +325,7 @@ export default function QuestionCard({
           <div className="hint">
             {submitted
               ? '交卷后仍可继续编辑或补充草稿，会自动保存（不参与客观题判分）。'
-              : '此题由你自行完成，可只看题目；下方文本框仅用于记录草稿（可不填，不判分，不影响交卷）。'}
+              : '下方记录你的作答，未填写也能交卷。'}
           </div>
           <textarea
             className="essay"
@@ -437,6 +438,9 @@ export default function QuestionCard({
 
       {analysisError && <div className="notice error" role="alert">{analysisError}</div>}
       <div className="qactions">
+        {onAsk && <button className="sm ask-tutor" data-mark-skip onClick={onAsk}>
+          <Icon name="sparkle" size={16}/>{verdict === 'wrong' ? '为什么错了' : '问智能助手'}
+        </button>}
         {!submitted && (
           <button className="ghost" disabled={analysisLoading || saving} onClick={toggleAnalysis}>
             <Icon name="eye" size={16}/>{analysisLoading ? '正在加载解析…' : showAnalysis ? '收起解析' : '查看解析（会记录）'}

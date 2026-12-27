@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from .. import db
 from ..common import (
+    _audio_available,
     _safe_source_path,
     get_audio_edition,
     get_pdf_root,
@@ -24,6 +25,7 @@ router = APIRouter()
 
 
 class UpdateSettings(BaseModel):
+    ai_grading: Optional[bool] = None
     resource_directory: Optional[str] = None
     pdf_resource_directory: Optional[str] = None
 
@@ -73,14 +75,8 @@ def _detect_media_counts(root: Path, pdf_root: Path | None) -> tuple[int, int, i
         conn.close()
 
     audio_total = len(audio_rows)
-    audio_found = 0
-    if root.is_dir():
-        for rel in audio_rows:
-            try:
-                if _safe_source_path(rel, root).is_file():
-                    audio_found += 1
-            except (HTTPException, OSError):
-                pass
+    ready = {path for path in set(audio_rows) if _audio_available(path)}
+    audio_found = sum(path in ready for path in audio_rows)
 
     pdf_base = pdf_root if pdf_root is not None else root
     pdf_sample_total = len(pdf_rows)
@@ -107,6 +103,7 @@ def _settings_payload() -> dict:
     db_size = db_path.stat().st_size if db_path.is_file() else 0
     return {
         "brand_name": BRAND_NAME,
+        "ai_grading": saved.get("ai_grading") is True,
         "app_version": APP_VERSION,
         "bank_version": BANK_VERSION,
         "project_dir": str(project.resolve()),
@@ -143,6 +140,9 @@ def update_settings(body: UpdateSettings):
     new_root: Path | None = None
     new_audio_edition: str | None = None
     new_pdf_root: Path | None = ...  # type: ignore[assignment]
+
+    if body.ai_grading is not None:
+        saved["ai_grading"] = body.ai_grading
 
     if body.resource_directory is not None:
         raw = body.resource_directory.strip() or "resources"

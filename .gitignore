@@ -23,4 +23,12 @@ build-input/
 release-assets/
 test-results/
 /英语研习室.exe
+/desktop/CET-Practice-App.exe
+/desktop-rust/target/
 .DS_Store
+*.p12
+*.keystore
+*.jks
+*.ipa
+*.apk
+*.mobileprovision

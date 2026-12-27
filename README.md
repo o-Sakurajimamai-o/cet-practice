@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/github/stars/o-Sakurajimamai-o/cet-practice?style=flat-square&color=EAB308" alt="Stars">
   <img src="https://img.shields.io/github/downloads/o-Sakurajimamai-o/cet-practice/total?style=flat-square&color=8B5CF6" alt="Downloads">
   <img src="https://img.shields.io/github/v/release/o-Sakurajimamai-o/cet-practice?style=flat-square&color=6366F1" alt="Release">
-  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-64748B?style=flat-square" alt="Platform">
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS%20%26%20iPadOS-64748B?style=flat-square" alt="Platform">
 </p>
 
 <p align="center">
@@ -17,7 +17,11 @@
   </a>
 </p>
 
-Windows / macOS 本地英语练习工具，支持四六级与考研英语，数据仅存于本地，开箱即用。
+<p align="center">
+  <a href="docs/INSTALL.md">安装指南</a> · <a href="docs/INSTALL.md#ios">iPhone / iPad 自签</a> · <a href="docs/INSTALL.md#upgrade">旧版迁移</a> · <a href="docs/INSTALL.md#audio">听力管理</a>
+</p>
+
+在电脑、手机和平板上练习四级、六级和考研英语。题库、判分和词典都在本机，听力可按需下载。
 
 <div align="center">
 
@@ -38,7 +42,7 @@ Windows / macOS 本地英语练习工具，支持四六级与考研英语，数�
 - **168 套历年真题**：覆盖四级 46 套、六级 76 套与考研英语 46 套，按年份、题型清晰归档。
 - **听力逐句精听**：支持按每段发言独立播放与单段循环、`-5s / +5s` 步进微调、A-B 区间复读、倍速播放、听写挖空及中英原文对照。
 - **阅读深度解析 & 悬浮离线词典**：左右分栏专注作答，交卷后支持中英对照切换、逐题定位解析、双击划词查义与全局悬浮离线词典（零网络依赖）。
-- **复习空间 & 数据安全**：自动归集错题并支持专项重做，内置收藏、笔记、高频划词统计，支持深浅色主题与一键备份恢复。
+- **复习空间 & 数据安全**：自动归集错题并支持专项重做，内置收藏、笔记、高频划词统计，支持深浅色主题。桌面端支持备份恢复，移动端 Beta 仅支持导出记录。
 
 ## 🖥️ 界面预览
 
@@ -54,18 +58,28 @@ Windows / macOS 本地英语练习工具，支持四六级与考研英语，数�
 
 ## 📦 下载使用
 
-从 v1.6.0 起，应用启动后会检查 GitHub 正式版，发现新版时在右下角提醒。选择「自动更新」下载匹配的发布包，校验通过后保存练习并选择「重启并安装」。源码运行时只提供发布页链接。可以在「应用设置」中关闭自动检查，断网时仍可正常练习。
+从 [最新发布页 → Assets](https://github.com/o-Sakurajimamai-o/cet-practice/releases/latest) 按设备选一个包。老用户请先看 [升级与迁移](docs/INSTALL.md#upgrade)，保留旧目录和备份。
 
-在 [Releases](https://github.com/o-Sakurajimamai-o/cet-practice/releases/latest) 选择系统及版本，无需安装 Python 或 Node.js：
+| 设备 | 文件名关键词 | 安装方式 |
+| --- | --- | --- |
+| Windows x64 | `Windows-x64` | 完整解压后双击 `英语研习室.exe`，浏览器版用 `Start-Web.bat` |
+| Mac M 系列 · macOS 14+ | `macOS-arm64` | 解压后拖到「应用程序」，[首次启动](docs/MACOS.md) |
+| Mac Intel · macOS 14+ | `macOS-x86_64` | 同上 |
+| Android 手机、平板 · 8.0+ | `Android.apk` | [通用 APK 安装教程](docs/INSTALL.md#android) · Beta |
+| iPhone、iPad · 16.4+ | `iOS-unsigned.ipa` | [未签名 IPA 自签教程](docs/INSTALL.md#ios) · Beta，不能直接安装 |
 
-- Windows 选择 `Windows-x64`；Mac M 系列选择 `macOS-arm64`，Intel 选择 `macOS-x86_64`（macOS 14 及以上）。
-- `WithAudio` 附带四六级听力音频；`NoAudio` 不含音频，保留听力题目、原文和解析。
-- Windows 完整解压后双击 `英语研习室.exe` 打开桌面版。使用浏览器时双击 `Start-Web.bat`，用 `Stop.bat` 退出。Mac 解压后将应用拖到「应用程序」，首次打开及退出方式见 [Mac 使用说明](docs/MACOS.md)。
+**桌面端推荐 NoAudio 轻量版**。想一次带齐听力可选 WithAudio。移动端和轻量版可在「听力下载」按套、按年份或按四级 / 六级批量下载。已有音频请先在「应用设置 → 听力与资源目录」选择原文件夹。下载需要联网访问 GitHub。
 
-包含四级 46 套、六级 76 套及考研英语 46 套，支持记录进度、错题、收藏、笔记、划词统计、听力逐句精听、离线查词和阅读中英切换。考研整卷 PDF 从练习页链接下载。四六级原 PDF 可选下载 [v1.1.0 的 Optional-PDF 补充包](https://github.com/o-Sakurajimamai-o/cet-practice/releases/tag/v1.1.0)。
+<details>
+<summary>更新、记录和资源说明</summary>
 
-Windows 旧版请解压到新目录，再通过「备份与恢复」迁移记录。Mac 数据保存在 `~/Library/Application Support/CET-Practice/data`，替换应用前建议先备份。分享时请发送原始发布压缩包。<br>
-源码运行与打包见 [构建说明](docs/BUILD.md)，第三方许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+桌面端从 v1.6.0 起支持右下角更新提醒。选择「自动更新」，下载校验通过后保存练习并选择「重启并安装」。可在设置中关闭自动检查。从 v1.6.0 首次过渡时仍会下载原类型包，请为解压和回滚留足空间。
+
+学习记录按设备保存，暂不跨端同步。移动端可导出 JSON 留档，尚不能导入，更新时请勿先卸载。桌面端考研整卷 PDF 从练习页下载，四六级原 PDF 可选 [v1.1.0 Optional-PDF 补充包](https://github.com/o-Sakurajimamai-o/cet-practice/releases/tag/v1.1.0)。当前仅提供四级、六级、考研入口，原自备题包请保留旧版使用。
+
+</details>
+
+[桌面构建](docs/BUILD.md) · [移动端构建](mobile/README.md) · [第三方许可](THIRD_PARTY_NOTICES.md) · [问题反馈](https://github.com/o-Sakurajimamai-o/cet-practice/issues)
 
 ## ⭐ Star History
 

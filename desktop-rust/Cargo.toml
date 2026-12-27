@@ -1,0 +1,15 @@
+[package]
+name = "cet-window"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+wry = "0.58.2"
+tao = "0.38.0"
+open = "5"
+rfd = "0.15"
+serde_json = "1"
+
+[profile.release]
+strip = true

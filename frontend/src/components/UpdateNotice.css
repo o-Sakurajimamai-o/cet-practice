@@ -1,9 +1,34 @@
+.notice-stack {
+  position: fixed; right: 76px; bottom: 22px; z-index: 100;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 12px;
+  max-height: calc(100dvh - var(--titlebar-h, 0px) - 36px);
+  overflow-y: auto; overscroll-behavior: contain;
+  pointer-events: none;
+}
+.notice-stack:has(> *) {
+  pointer-events: auto;
+}
 .update-notice {
   position: fixed; right: 22px; bottom: 22px; z-index: 100;
   width: min(356px, calc(100vw - 32px)); padding: 16px 18px;
   color: var(--text); background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: var(--shadow-lg); font-size: 14px;
+  pointer-events: auto;
+  flex-shrink: 0;
+}
+.notice-stack .update-notice {
+  position: static;
+}
+.auto-merge-notice {
+  border-color: color-mix(in srgb, var(--success) 40%, var(--border));
+}
+.auto-merge-notice .update-head > svg {
+  color: var(--success);
+}
+.auto-merge-sources {
+  margin-top: 6px; font-size: 12px; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .update-head, .update-actions, .update-settings label { display: flex; align-items: center; gap: 8px; }
 .update-head > svg, .update-actions a { color: var(--primary); }
@@ -14,6 +39,7 @@
 .update-actions a { margin-right: auto; font-size: 13px; font-weight: 600; }
 .update-settings label { font-size: 14px; cursor: pointer; }
 .update-settings input { width: 16px; height: 16px; accent-color: var(--primary); }
-@media (max-width: 800px) {
-  .update-notice { right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); }
+@media (max-width: 900px) {
+  .notice-stack, .update-notice { right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .notice-stack { max-height: calc(100dvh - 100px - env(safe-area-inset-bottom)); }
 }

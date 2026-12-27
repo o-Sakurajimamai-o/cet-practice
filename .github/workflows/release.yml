@@ -1,9 +1,9 @@
-name: Build, verify and publish release
+name: Build, verify and stage release
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag (e.g. v1.6.0; defaults to v{APP_VERSION})'
+        description: 'Release tag (e.g. v1.7.0; defaults to v{APP_VERSION})'
         required: false
         type: string
         default: ''
@@ -23,7 +23,7 @@ on:
         type: string
         default: '4abb942aa5ea5eedf4674b4e8385759a9c53ac1f3aac59e535e4e007edd49168'
       publish:
-        description: 'Publish all six verified packages to the draft GitHub release'
+        description: 'Stage eight verified packages on the draft release for final review'
         required: false
         type: boolean
         default: false
@@ -32,12 +32,17 @@ on:
         required: false
         type: string
         default: ''
+concurrency:
+  group: cet-release
+  cancel-in-progress: false
 permissions:
-  contents: write
+  contents: read
   actions: read
 jobs:
   prepare:
     name: Prepare release metadata
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -123,6 +128,7 @@ jobs:
       PYTHONUTF8: '1'
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - {runner: windows-2025, platform: Windows-x64, arch: x64, edition: NoAudio}
@@ -174,15 +180,18 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
-      - name: Install Windows Electron desktop runtime
+      - name: Check Rust desktop toolchain
         if: startsWith(matrix.platform, 'Windows')
-        working-directory: desktop
-        run: npm ci --no-audit --no-fund
+        run: cargo --version
       - name: Backend regression checks
         run: |
           python tests/test_backend_regressions.py
           python tests/test_ielts_toefl_packs.py
           python tests/test_updates.py
+          python tests/test_listening.py
+          python tests/test_auto_merge.py
+          python tests/test_coach.py
+          python tests/test_study_tutor.py
       - name: Build Windows package
         if: startsWith(matrix.platform, 'Windows')
         run: |
@@ -202,9 +211,102 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  mobile:
+    needs: prepare
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, name: Android, file: Android.apk }
+          - { runner: macos-15, name: iOS, file: iOS-unsigned.ipa }
+    name: Mobile-${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      VERSION: ${{ needs.prepare.outputs.app_version }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12.10'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Prepare clean mobile bank
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CET_SEED_ASSET: ${{ needs.prepare.outputs.seed_asset }}
+          CET_SEED_SHA256: ${{ needs.prepare.outputs.seed_sha256 }}
+        run: |
+          python -m pip install -r backend/requirements-runtime.txt
+          python packaging/fetch_build_seed.py
+          python packaging/install_build_seed.py
+          python -X utf8 scripts/compact_db.py seed/cet6.db
+          python packaging/audit_release_seed.py seed/cet6.db
+          npm --prefix frontend ci --no-audit --no-fund
+          mkdir -p release-assets
+      - name: Build Android
+        if: matrix.name == 'Android'
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          python mobile/build.py android unsigned
+      - name: Build and launch on iPhone and iPad simulators
+        if: matrix.name == 'iOS'
+        run: |
+          python mobile/build.py ios
+          xcodebuild -version
+          python -u mobile/ios_release.py "$VERSION"
+      - name: Check offline grading against desktop
+        run: python mobile/check_grades.py
+      - name: Sign Android with the release key
+        if: matrix.name == 'Android'
+        env:
+          SIGN_STORE: ${{ secrets.CET_ANDROID_P12 }}
+          SIGN_PASS: ${{ secrets.CET_ANDROID_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$SIGN_STORE" | base64 -d > "$key"
+          unset SIGN_STORE
+          apk="release-assets/CET-Practice-v$VERSION-Android.apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" sign --ks "$key" --ks-pass env:SIGN_PASS --ks-key-alias cetrelease --v4-signing-enabled false --out "$apk" dist/mobile/android-unsigned.apk
+          unset SIGN_PASS
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee cert.txt
+          grep -Fi 'certificate SHA-256 digest: e435e6ce15e1a1f20b7ae62eb723c2168a2fc9e42db4a20b8a6600d51cbc49b8' cert.txt
+          "$tools/aapt2" dump badging "$apk" | grep -F "versionName='$VERSION'"
+      - name: Verify packaged bank and assets
+        run: python mobile/check_package.py release-assets "$VERSION" "${{ matrix.file }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Mobile-${{ matrix.name }}
+          path: release-assets/*
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && matrix.name == 'iOS'
+        with:
+          name: simulator-screens
+          path: build/ios/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
   publish:
-    name: Publish verified release
-    needs: [prepare, build]
+    name: Stage verified release
+    permissions:
+      contents: write
+      actions: read
+    needs: [prepare, build, mobile]
     if: inputs.publish
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -241,7 +343,10 @@ jobs:
           release = get(base + '/releases/' + os.environ['RELEASE_ID'])
           assert release['draft'] is True and release['tag_name'] == os.environ['RELEASE_TAG']
           PY
-      - name: Download six verified builds
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Download eight verified builds
         run: |
           for platform in Windows-x64 macOS-arm64 macOS-x86_64; do
             for edition in NoAudio WithAudio; do
@@ -249,6 +354,10 @@ jobs:
               gh run download "$RUN_ID" -n "$name" -D "assets/$name"
             done
           done
+          for platform in Android iOS; do
+            gh run download "$RUN_ID" -n "Mobile-$platform" -D assets/mobile
+          done
+          python3 mobile/check_package.py assets/mobile "$APP_VERSION"
       - name: Recheck build reports, hashes and size; write release notes
         run: |
           python3 - <<'PY'
@@ -297,6 +406,12 @@ jobs:
                   manifest.append({'name': archive.name, 'bytes': archive.stat().st_size, 'sha256': digest})
                   reports[name] = len(report['checks'])
 
+          for name in ["Android.apk", "iOS-unsigned.ipa"]:
+              path = Path("assets/mobile") / f"CET-Practice-v{app_version}-{name}"
+              digest = hashlib.sha256(path.read_bytes()).hexdigest()
+              shutil.copy2(path, out / path.name)
+              manifest.append({"name": path.name, "bytes": path.stat().st_size, "sha256": digest})
+
           (out / 'SHA256SUMS.txt').write_text(
               ''.join(f"{a['sha256']}  {a['name']}\n" for a in manifest),
               encoding='utf-8',
@@ -316,18 +431,7 @@ jobs:
           if custom_notes:
               notes = custom_notes + '\n'
           else:
-              notes = textwrap.dedent(f'''\
-                  英语研习室 {release_tag}
-
-                  - 支持考研、四级、六级切换，保留错题、收藏、笔记、划词统计及练习进度。
-                  - 每个平台提供 `WithAudio`（附带四六级听力）和 `NoAudio`（无音频，保留听力题目及解析）两版。
-
-                  Windows 下载 `Windows-x64`；Mac M 系列下载 `macOS-arm64`，Intel 选择 `macOS-x86_64`。完整解压后启动，无需安装 Python 或 Node.js。Mac 要求 macOS 14 及以上，应用未经过 Apple 公证，首次打开请参考仓库中的 Mac 使用说明。
-
-                  Windows 升级请解压到新目录，再通过「备份与恢复」迁移记录。Mac 替换应用前请先备份；原记录位于 `~/Library/Application Support/CET-Practice/data`。四六级原 PDF 可选用 v1.1.0 Optional-PDF 补充包。
-
-                  发布题库不包含个人练习记录；第三方参考答案可能存在来源分歧。感谢 [Linux Do 社区](https://linux.do/)。
-              ''')
+              notes = Path("docs/RELEASE.md").read_text(encoding="utf-8")
           notes += '\n各平台验证通过：' + ', '.join(f'{n} {count} 项' for n, count in reports.items()) + '。\n\n附件大小：\n'
           notes += ''.join(f"- {a['name']}：{a['bytes'] / 1024**2:.2f} MiB\n" for a in manifest)
           (out / 'release-notes.md').write_text(notes, encoding='utf-8')
@@ -363,8 +467,8 @@ jobs:
           release = get(ep)
           assert release['draft'] is True and release['tag_name'] == release_tag
           patch({'tag_name': release_tag, 'target_commitish': os.environ['SOURCE_SHA']})
-          paths = [*sorted(Path('release').glob('*.zip')), Path('release/SHA256SUMS.txt')]
-          assert len(paths) == 7, [p.name for p in paths]
+          paths = [*sorted(Path('release').glob('CET-Practice-*')), Path('release/SHA256SUMS.txt')]
+          assert len(paths) == 9, [p.name for p in paths]
 
           for path in paths:
               with path.open('rb') as f:
@@ -406,11 +510,10 @@ jobs:
           assert {a['name'] for a in get(ep)['assets']} == {p.name for p in paths}
           patch({
               'tag_name': release_tag,
-              'draft': False,
-              'make_latest': 'true',
+              'draft': True,
               'body': Path('release/release-notes.md').read_text(encoding='utf-8'),
           })
-          print(f'Published {release_tag} after asset SHA-256 verification')
+          print(f'Staged draft {release_tag} after asset SHA-256 verification')
           PY
       - name: Keep publication evidence
         if: always()

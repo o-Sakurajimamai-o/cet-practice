@@ -448,7 +448,11 @@ def submit_session(sid: int):
             choice = answers.get(uid)
             obj = q["section"] in OBJECTIVE_SECTIONS
             if not obj:
-                detail[uid] = {"kind": "subjective", "text": choice if isinstance(choice, str) else ""}
+                text = choice if isinstance(choice, str) else ""
+                detail[uid] = {"kind": "subjective", "text": text}
+                # Later edits are drafts. Only the immutable submission can receive a paper score.
+                if paper and paper["exam_type"] in ("cet4", "cet6") and sess["mode"] == "full":
+                    detail[uid]["submitted_text"] = text
                 continue
             if not q["answer"]:
                 detail[uid] = {
@@ -574,6 +578,8 @@ def history(limit: int = Query(100, ge=1, le=1000)):
             d["correct"] = res.get("correct")
             d["wrong"] = res.get("wrong")
             d["accuracy"] = res.get("accuracy")
+            if exam in ("cet4", "cet6") and isinstance(res.get("cet_grade"), dict):
+                d["practice_score"] = {k: res["cet_grade"].get(k) for k in ("earned", "covered")}
             if exam == "kaoyan":
                 d.update(exam_type=exam, **kaoyan.paper_fields(r))
                 if isinstance(res.get("score"), dict):

@@ -1,0 +1,143 @@
+/* Shared touches for the library, downloads and practice pages. */
+.exam-short, .mobile-shortcuts { display:none; }
+.mobile-app a[href^="/api/pdf"], .mobile-app a[href^="https://"] {display:none}
+.mobile-app body {overscroll-behavior-y:contain}
+.mobile-app .settings-grid .button {margin:6px 10px 6px 0}
+.mobile-app .settings-grid .settings-card {overflow-wrap:anywhere}
+button.audio-get:not(.primary) { border:0; background:var(--primary-soft); color:var(--primary-ink); padding:5px 9px; }
+.audio-get span { font-weight:500; font-size:12px; font-variant-numeric:tabular-nums; }
+.audio-bar.no-audio-bar { justify-content:space-between; }
+@media (max-width:900px) {
+  .sidebar { position:relative; }
+  .mobile-theme { display:flex; align-items:center; gap:8px; }
+  .app:not(.is-practicing) .dict-fab-wrap {display:none}
+  .app .dict-popover { top:calc(var(--titlebar-h) + 64px) !important; bottom:auto !important; max-height:calc(100dvh - var(--titlebar-h) - 146px) !important; }
+  .app .dict-popover input {font-size:16px}
+  .main-nav a[href="#/report"], .main-nav a[href="#/backup"] {display:none}
+  .mobile-shortcuts { display:flex; gap:8px; margin-bottom:16px; flex-wrap:wrap; }
+  .mobile-shortcuts a {flex:auto}
+  .workspace {padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+  .is-practicing .workspace {padding-bottom:0}
+  .library-page .hero { grid-template-areas:"top" "card"; gap:14px; padding:16px; margin-bottom:14px; }
+  .library-page .hero-kicker, .hero-watermark, .library-page .hero-main { display:none; }
+  .library-page .hero:not(:has(.hero-card)) { grid-template-areas:"top" "main"; }
+  .library-page .hero:not(:has(.hero-card)) .hero-main { display:block; }
+  .library-page .hero .hero-main h1 { display:none; }
+  .hero-card { padding:12px 14px; gap:4px; }
+  .hero-cta { margin-top:6px; }
+  .hero-card-title { font-size:20px; }
+  .exam-switch { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); width:100%; padding:4px; gap:2px; border-radius:14px; }
+  .exam-switch button { min-width:0; min-height:44px; padding:4px 0; border-radius:10px; }
+  .exam-switch .exam-num, .exam-switch .exam-label {display:none}
+  .exam-short {display:inline; font-size:15px; font-weight:650}
+  .stat-row { margin-bottom:18px; }
+  .library-page .stat-tile {padding:10px 12px; flex-direction:row; align-items:center}
+  .stat-tile .stat-caption {display:none}
+  .library-page .paper-action, .set-meta button.audio-get { min-height:40px; }
+  .library-toolbar { gap:8px; }
+  .library-page .set-row {padding-block:12px}
+  .dict-fab-wrap:has(.is-locked) { display:none; }
+}
+@media (max-width: 600px) {
+  main {padding:14px 12px}
+  .library-page .hero {padding:12px;gap:10px}
+  .library-page .stat-row {grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px}
+  .library-page .stat-tile {justify-content:center;padding:9px 2px;text-align:center}
+  .library-page .stat-tile strong {font-size:20px}
+  .library-page .stat-icon,.library-page .stat-tile small { display:none }
+  .library-page .stat-label { font-size:12px }
+  .library-page .hero-card-title { font-size:18px }
+  .settings-input-row { flex-wrap:wrap }
+  .settings-input-row input {flex-basis:100%;min-width:0}
+  .settings-kv dd, .settings-meta-row code {overflow-wrap:anywhere}
+  .is-practicing main {padding-inline:12px}
+  .practice-toolbar { margin-inline:-12px; padding-inline:12px }
+  .toolbar-progress {margin-inline:-12px}
+  .practice-title>span {font-size:11px}
+  .practice-head {margin-bottom:4px}
+  .practice-page .listening-restore-label {font-size:12px}
+  .practice-page .qcard, .practice-page .material-card { padding:14px; }
+  .practice-page .audio-bar { margin-bottom:6px; padding:8px 10px; gap:6px 10px }
+  .practice-page .audio-main { flex-basis:160px; min-width:0; }
+  .practice-page .audio-intensive-controls button { min-height:40px; }
+  .practice-page .audio-cue-hint {display:none}
+  .practice-page .audio-caption {flex-wrap:wrap}
+  .practice-page .practice-actions {gap:6px}
+  .practice-page .font-ctl button {padding-inline:10px}
+}
+@media (max-width:1100px) {
+  /* Keep autosave confirmation out of the title flow so it cannot move the seek bar. */
+  .practice-page .practice-title {position:relative}
+  .practice-page .practice-title .title {padding-right:18px}
+  .practice-page .saved-tip {position:absolute;top:4px;right:0;font-size:0;gap:0}
+  .practice-page .saved-tip svg {width:15px;height:15px}
+  .practice-page[data-nav-layout='top'] .practice-navigation { position:static; margin-bottom:10px; }
+  .practice-page[data-nav-layout='top'] .qnav {flex-wrap:nowrap;gap:6px;scrollbar-width:none}
+  .practice-page[data-nav-layout='top'] .qnav-card {padding:4px 6px}
+  .practice-page[data-nav-layout='top'] .qnav-head, .practice-page[data-nav-layout='top'] .qnav-legend {display:none}
+  .practice-page .mark-tools .mark-help, .practice-page .mark-tools [data-save-mark]:disabled {display:none}
+  .practice-page .mark-tools:not(:has(details, [role], [data-save-mark]:enabled)) {display:none}
+  .practice-page .listening-divider {margin:8px 0;padding:8px 12px}
+  .practice-page .listening-restore-bar {margin-bottom:8px;padding:6px 10px}
+  .practice-page .practice-toolbar {margin-bottom:10px}
+  .practice-page .section-side-switch {display:none}
+  .practice-page[data-columns='double'] .split .material { top:calc(var(--practice-toolbar-height) + 10px); max-height:calc(100dvh - var(--practice-toolbar-height) - 24px); }
+  .practice-page[data-columns='double'] .split-resizer {display:flex}
+  .practice-page .qcard {scroll-margin-top:calc(var(--practice-toolbar-height) + 10px)}
+  .practice-page .sheet-toggle {
+    display:flex; position:fixed; z-index:54; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom));
+    background:var(--primary); color:var(--on-primary); border:0; border-radius:16px; min-height:48px; box-shadow:var(--shadow-lg);
+  }
+  .sheet-toggle[aria-expanded=true]::before { content:''; position:absolute; inset:-9px -12px calc(-12px - env(safe-area-inset-bottom)); background:var(--surface-2); z-index:-2; }
+  .sheet-toggle[aria-expanded=true]::after { content:''; position:absolute; inset:0; background:var(--primary); border-radius:16px; z-index:-1; }
+  .sheet-toggle svg:last-child { transform:rotate(-90deg) }
+  .sheet-toggle[aria-expanded=true] svg:last-child { transform:rotate(90deg) }
+  .reading-sheet[hidden] {display:none}
+  .reading-sheet:not([hidden]) {
+    position:fixed; z-index:52; bottom:calc(68px + env(safe-area-inset-bottom)); left:0; right:0; background:var(--surface-2); border-top:1px solid var(--border);
+    max-height: min(54dvh, calc(100dvh - var(--titlebar-h) - 126px)); box-shadow:0 -12px 36px rgb(0 0 0 / .12);
+    border-radius:18px 18px 0 0; padding:14px 12px 0; overflow:auto; overscroll-behavior:contain;
+  }
+  .reading-sheet .qcard { scroll-margin-top:10px; }
+  .is-practicing main {padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+}
+@media(min-width:901px) and (max-width:1100px) {
+  .is-practicing main {padding-inline:22px}
+}
+@media(min-width:740px) and (max-width:1100px) {
+  .practice-page .practice-actions {width:auto; margin-left:auto}
+  .practice-page .practice-title {flex:1 1 160px}
+  .practice-page .qcard,.practice-page .material-card {padding:16px}
+  .practice-page .split .opt {padding:10px;gap:8px}
+}
+@media(max-height:519px) {
+  .practice-page .practice-toolbar, .practice-page[data-nav-layout='top'] .practice-navigation {position:static}
+  .practice-page .qcard {scroll-margin-top:10px}
+  .downloads-page .dl-picker {position:static}
+}
+@media(min-width:720px) and (max-width:1100px) and (max-height:519px) {
+  .practice-toolbar {margin-inline:-14px;padding-inline:14px}
+  .is-practicing main {padding:12px max(14px,env(safe-area-inset-right)) 12px max(14px,env(safe-area-inset-left))}
+  .practice-page[data-section="listening"] {
+    display:grid; grid-template-columns:minmax(0,40fr) minmax(0,60fr); grid-template-rows:auto 1fr;
+    gap:8px 16px; align-items:start;
+  }
+  .practice-page[data-section="listening"] .practice-toolbar {min-width:0;grid-column:1;grid-row:1;margin:0;padding:0;border:0}
+  .practice-page[data-section="listening"] .practice-navigation {grid-column:1;grid-row:2;min-width:0}
+  .practice-page[data-section="listening"] .practice-content {grid-column:2;grid-row:1/3;max-height:calc(100dvh - var(--titlebar-h) - 24px);overflow:auto;overscroll-behavior:contain}
+  .practice-page[data-section="listening"]>.notice {grid-column:1 / -1}
+  .practice-page .practice-title {flex:1 1 125px}
+  .practice-page .practice-title .title {font-size:14px}
+  .practice-page .practice-title > span {font-size:11px}
+  .practice-page .practice-head {gap:6px;margin-bottom:4px}
+  .practice-page .practice-actions {width:100%;justify-content:flex-end;gap:6px}
+  .practice-restart span,.font-ctl span,.practice-page .audio-volume,.practice-page .audio-cue-hint {display:none}
+  .practice-page .audio-bar {border-radius:16px;padding:8px;gap:8px;margin-bottom:0}
+  .practice-page .audio-main {flex-basis:168px; min-width:0}
+  .practice-page .audio-caption {font-size:12px;flex-wrap:wrap}
+  .practice-page .toolbar-progress {margin:0}
+  .practice-page .practice-restart {padding:0;width:38px}
+  .practice-page .timer {font-size:12px;padding:5px 8px}
+  .practice-page .qcard {padding:14px}
+  .practice-page .opt {padding:10px}
+}

@@ -1,4 +1,5 @@
 """Build on Windows using a clean venv; seed/resources must be supplied separately."""
+import os
 import importlib.metadata
 import argparse
 import json
@@ -46,7 +47,18 @@ def bundle_electron_desktop(target: Path):
     shutil.copytree(PROJECT / 'desktop/assets', app_dir / 'assets', dirs_exist_ok=True)
 
 
-def build(edition, with_desktop=True):
+def bundle_rust_desktop(target: Path):
+    build_dir = Path(os.environ.get('CARGO_TARGET_DIR', PROJECT / 'build/rust-desktop')).resolve()
+    cargo = shutil.which('cargo') or str(Path.home() / '.cargo/bin/cargo.exe')
+    subprocess.run([cargo, 'build', '--locked', '--release', '--manifest-path',
+                    str(PROJECT / 'desktop-rust/Cargo.toml'), '--target-dir', str(build_dir)],
+                   cwd=PROJECT, check=True)
+    dest = target / 'desktop'
+    dest.mkdir(exist_ok=True)
+    shutil.copy2(build_dir / 'release/cet-window.exe', dest / 'CET-Practice-App.exe')
+
+
+def build(edition, with_desktop=True, electron=False):
     (PROJECT/'seed/release.json').write_text(json.dumps({'audio_edition':edition}),encoding='utf-8')
     if not (PROJECT/'frontend/dist/index.html').is_file():
         subprocess.run(['npm.cmd','ci','--no-audit','--no-fund'],cwd=PROJECT/'frontend',check=True)
@@ -70,7 +82,7 @@ def build(edition, with_desktop=True):
                         '--name', 'CET-Updater', '--distpath', str(target / '_internal'),
                         '--workpath', str(PROJECT / 'build'), '--specpath', str(PROJECT / 'packaging'),
                         str(PROJECT / 'packaging/windows_update.py')], cwd=PROJECT, check=True)
-        bundle_electron_desktop(target)
+        (bundle_electron_desktop if electron else bundle_rust_desktop)(target)
         build_launcher_exe(target / '英语研习室.exe')
     for name in ['Start.bat','Start-App.bat','Start-Web.bat','Stop.bat','settings.json','README.md','THIRD_PARTY_NOTICES.md','LICENSE-NOTICE.md']:
         if (PROJECT/name).is_file(): shutil.copy2(PROJECT/name,target/name)
@@ -83,6 +95,7 @@ def build(edition, with_desktop=True):
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--edition',choices=['WithAudio','NoAudio'],required=True)
-    parser.add_argument('--no-desktop',action='store_true',help='Skip bundling Electron desktop runtime')
+    parser.add_argument('--no-desktop',action='store_true',help='Skip desktop shell')
+    parser.add_argument('--electron',action='store_true',help='Use legacy Electron shell instead of Rust')
     parsed=parser.parse_args()
-    build(parsed.edition, with_desktop=not parsed.no_desktop)
+    build(parsed.edition, with_desktop=not parsed.no_desktop, electron=parsed.electron)

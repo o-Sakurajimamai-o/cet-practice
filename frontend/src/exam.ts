@@ -8,8 +8,6 @@ export const EXAMS: { value: Exam; num: string; name: string; code: string }[] =
   { value: 'cet4', num: '4', name: '英语四级', code: 'CET-4' },
   { value: 'cet6', num: '6', name: '英语六级', code: 'CET-6' },
   { value: 'kaoyan', num: '研', name: '考研英语', code: 'KY' },
-  { value: 'ielts', num: '雅', name: '雅思', code: 'IELTS' },
-  { value: 'toefl', num: '托', name: '托福', code: 'TOEFL' },
 ]
 export const EXAM_NAME: Record<Exam, string> = { cet4: '英语四级', cet6: '英语六级', kaoyan: '考研英语', ielts: '雅思', toefl: '托福' }
 export const EXAM_SHORT: Record<Exam, string> = { cet4: '四级', cet6: '六级', kaoyan: '考研', ielts: '雅思', toefl: '托福' }
@@ -23,7 +21,7 @@ const EXAM_STORAGE_KEY = 'cet-exam'
 export function readExam(fallback: Exam = 'cet6'): Exam {
   try {
     const value = localStorage.getItem(EXAM_STORAGE_KEY)
-    return isExam(value) ? value : fallback
+    return isExam(value) && EXAMS.some(e => e.value === value) ? value : fallback
   } catch { return fallback }
 }
 export function saveExam(exam: Exam) {

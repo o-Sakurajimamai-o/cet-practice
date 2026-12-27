@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-if exist "%~dp0desktop\CET-Practice-App.exe" (
+if not defined CET_USE_ELECTRON if exist "%~dp0desktop\CET-Practice-App.exe" (
     start "" "%~dp0desktop\CET-Practice-App.exe" %*
     exit /b 0
 )
@@ -16,6 +16,16 @@ if not exist "frontend\dist\index.html" (
         echo [ERROR] Frontend build failed.
         pause & exit /b 1
     )
+)
+if not defined CET_USE_ELECTRON (
+    call scripts\build-rust.bat
+    if errorlevel 1 (
+        echo Rust build failed. Install the MSVC Rust toolchain or use Start-Web.bat.
+        pause
+        exit /b 1
+    )
+    start "" "%~dp0desktop\CET-Practice-App.exe" %*
+    exit /b 0
 )
 if not exist "desktop\node_modules\electron\dist\electron.exe" (
     echo Installing Electron desktop runtime...

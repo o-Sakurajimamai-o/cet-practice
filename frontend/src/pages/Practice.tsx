@@ -18,6 +18,12 @@ import {
   EXAM_NAME, examOf, groupLabel, paperShort, paperTitle, resultSectionLabel, resultSectionRank, sectionLabel, sectionOrder, type Exam,
 } from '../exam'
 import { pickMaterial } from '../kaoyan'
+import { DownloadButton, useListening } from '../listening'
+import { mobile } from '../mobile/platform'
+import { coachEnabled } from '../features'
+import { FeedbackCard, Grader, ModelSettings } from '../components/CoachTools'
+import PracticeTutor, { type Scope } from '../components/PracticeTutor'
+import { GradeToggle, PaperGrade, usePaperGrade } from '../components/PaperGrade'
 import { registerDesktopFlushHandler } from '../desktop'
 
 // Kaoyan sections with several materials: the right column shows one group (Text n, Part A/B) at a time.
@@ -94,7 +100,8 @@ export default function Practice() {
   const [listeningLineCues, setListeningLineCues] = useState<{ exam: 'cet4' | 'cet6'; data: Record<string, ListeningLineCueSet> } | null>(null)
   const audioPlayerRef = useRef<AudioPlayerHandle | null>(null)
   const [activeLineSegment, setActiveLineSegment] = useState<ActiveAudioSegment | null>(null)
-  const { lookupWord, setPracticeState } = useDict()
+  const { lookupWord, setPracticeState, setOpen: showDict } = useDict()
+  const [tutor, openTutor] = useState<Scope | null>(null)
   const [sectionMarks, setSectionMarks] = useState<Mark[]>([])
   const [splitRatio, setSplitRatio] = useState<number>(() => {
     try {
@@ -104,7 +111,25 @@ export default function Practice() {
     return 50
   })
   const [isResizing, setIsResizing] = useState(false)
-  const [listeningCollapsed, setListeningCollapsed] = useState(false)
+  const [listeningCollapsed, setListeningCollapsed] = useState<boolean | null>(null)
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 739px)').matches)
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 739px)')
+    const update = () => setCompact(media.matches)
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setSheetOpen(false) }
+    media.addEventListener('change', update)
+    window.addEventListener('keydown', escape)
+    return () => {
+      media.removeEventListener('change', update)
+      window.removeEventListener('keydown', escape)
+    }
+  }, [])
+  const submitted = !!data?.session?.submitted_at
+  const readingSheet = compact && !submitted && activeSection.startsWith('reading')
+  useEffect(() => {
+    if (!readingSheet) setSheetOpen(false)
+  }, [readingSheet, activeSection])
   const splitRef = useRef<HTMLDivElement>(null)
   const loaded = useRef(false)
   const mounted = useRef(true)
@@ -123,8 +148,12 @@ export default function Practice() {
   const sectionPositions = useRef<Record<string, string>>({})
   const groupPositions = useRef<Record<string, string>>({})
   const pendingReveals = useRef(new Set<Promise<any>>())
-  const submitted = !!data?.session?.submitted_at
   const exam: Exam = examOf(data?.paper)
+  const cet = exam === 'cet4' || exam === 'cet6'
+  const subjects = (data?.questions || []).filter((q: any) => ['essay', 'translation'].includes(q.qtype))
+  const canGrade = coachEnabled && cet && data?.session.mode === 'full' && subjects.length > 0
+  const grade = usePaperGrade(Number(sid), exam, canGrade)
+  function askTutor(scope: Scope) { showDict(false); openTutor(scope) }
   const translationPaper = data?.questions.find((q: any) => q.uid === currentUid)?.paper_key || data?.paper?.paper_key || ''
   const translationScope = `${translationPaper}:${activeSection}`
   const readingTranslationOpen = submitted && ['reading1', 'reading2', 'reading3'].includes(activeSection) && expandedTranslation === translationScope
@@ -187,13 +216,14 @@ export default function Practice() {
         }, d.session.state_revision || 0)
         submittedRef.current = !!d.session.submitted_at
         audioPositions.current = { [audioPaper]: d.session.audio_pos || 0 }
+        if (restoredQ && restoredQ.section.startsWith('reading')) setSheetOpen(true)
         if (initialQ) sectionPositions.current[initialQ.section] = initialQ.uid
         setData(d)
         loaded.current = true
         updateProgress({})
         setActiveSection(initialQ?.section || order[0])
         setSelectedBlank(initialQ?.qtype === 'blank' ? initialQ.q_no : null)
-        if (restoredQ) requestAnimationFrame(() => {
+        if (restoredQ && !(coachEnabled && d.session.result?.cet_grade)) requestAnimationFrame(() => {
           if (active) document.getElementById(`q-${restoredQ.uid}`)?.scrollIntoView({ block: 'start' })
         })
       })
@@ -297,7 +327,7 @@ export default function Practice() {
     saveTimer.current = window.setTimeout(() => {
       saveTimer.current = null
       persist().catch(() => {})
-    }, 800)
+    }, mobile ? 150 : 800)
   }, [answers, currentUid, audioPos, persist, submitted, submitting, restarting, saver, saveConflict])
 
   useEffect(() => {
@@ -313,6 +343,10 @@ export default function Practice() {
     const flush = () => {
       refreshClock(false)
       if (!loaded.current) return
+      if (mobile) {
+        if (!locked.current) void persist(true).catch(() => {})
+        return
+      }
       if (submittedRef.current) {
         if (pendingDrafts.current.size === 0) return
         const drafts: Record<string, string> = {}
@@ -366,6 +400,7 @@ export default function Practice() {
     groupPositions.current[`${q.paper_key}:${q.section}:${q.group_key}`] = q.uid
     setActiveSection(q.section)
     setSelectedBlank(q.qtype === 'blank' ? q.q_no : null)
+    if (scroll && readingSheet) setSheetOpen(true)
     if (scroll) requestAnimationFrame(() => document.getElementById(`q-${q.uid}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
@@ -426,6 +461,7 @@ export default function Practice() {
 
   async function doSubmit() {
     if (locked.current || submittedRef.current || saver.conflict) return
+    if (canGrade && grade.checked && !grade.valid()) return
     refreshClock()
     clock.current = null
     locked.current = true
@@ -444,6 +480,7 @@ export default function Practice() {
       if (response.result) { completeSubmission(response.result); accepted = true }
       const d = await getSession(Number(sid))
       completeSubmission(d.session.result, d)
+      accepted = true
     } catch (e: any) {
       if (accepted) {
         setActionError('已交卷，结果已保存。完整题目详情暂未加载，可重新打开练习或逐题查看解析。')
@@ -456,6 +493,11 @@ export default function Practice() {
         if (!accepted) setActionError('交卷未确认完成：' + String(e.message || e) + '。当前作答仍保留在页面，请重试。')
       }
     } finally { locked.current = false; setSubmitting(false) }
+    if (accepted) {
+      window.scrollTo({ top: 0, behavior: 'instant' })
+      pageRef.current?.querySelector('.practice-content')?.scrollTo({ top: 0 })
+      if (canGrade && grade.checked) void grade.run()
+    }
   }
 
   async function startAgain() {
@@ -495,7 +537,8 @@ export default function Practice() {
     const focused = qs.find((q: any) => q.uid === currentUid) || qs[0]
     return focused?.paper_key || data?.paper?.paper_key || ''
   }, [bySection, currentUid, data])
-  const hasListeningAudio = !!(data
+  const audio = useListening(cet && !!data && activeSection === 'listening')
+  const hasListeningAudio = audio.byPaper.get(activeListeningPaper)?.ready ?? !!(data
     ? (data.audio_by_paper ? data.audio_by_paper[activeListeningPaper] : data.audio_url) || data.paper?.audio_url
     : null)
 
@@ -537,8 +580,10 @@ export default function Practice() {
       const rect = page.getBoundingClientRect()
       const width = rect.width
       const railWidth = parseFloat(getComputedStyle(page).getPropertyValue('--practice-rail-width'))
-      const minimumColumns = (420 + 440) * Math.max(1, fontScale) + 24
-      const minimumRail = minimumColumns + railWidth + 24
+      const reading = activeSection.startsWith('reading') || activeSection === 'matching'
+      const scale = Math.max(1, fontScale)
+      const minimumColumns = (reading && window.innerHeight >= 570 ? 660 : 860) * scale + 24
+      const minimumRail = 860 * scale + railWidth + 48
       page.style.setProperty('--practice-rail-left', `${rect.right - railWidth}px`)
       const outerGutter = Math.min(rect.left, document.documentElement.clientWidth - rect.right)
       page.style.setProperty('--practice-switch-inset', `${Math.max(12, Math.round((outerGutter - 52) / 2))}px`)
@@ -552,7 +597,7 @@ export default function Practice() {
       setLayout(previous => {
         // A 32px entry margin avoids flicker around the rail threshold.
         const rail = width >= minimumRail + (previous.rail ? 0 : 32)
-        const columns = rail || width >= minimumColumns + (previous.columns ? 0 : 24)
+        const columns = rail || (!compact && window.innerHeight >= 520 && width >= minimumColumns + (previous.columns ? 0 : 24))
         return rail === previous.rail && columns === previous.columns ? previous : { rail, columns }
       })
     }
@@ -561,7 +606,7 @@ export default function Practice() {
     observer.observe(page)
     window.addEventListener('resize', measure)
     return () => { observer.disconnect(); window.removeEventListener('resize', measure) }
-  }, [!!data, fontScale])
+  }, [!!data, fontScale, activeSection, compact])
 
   useLayoutEffect(() => {
     const page = pageRef.current, navigation = navigationRef.current
@@ -581,6 +626,8 @@ export default function Practice() {
       if (!button) return
       // Scroll only the navigator, leaving the passage and page position unchanged.
       const bounds = list.getBoundingClientRect(), target = button.getBoundingClientRect()
+      if (target.left < bounds.left + 5) list.scrollLeft -= bounds.left + 5 - target.left
+      else if (target.right > bounds.right - 5) list.scrollLeft += target.right - bounds.right + 5
       if (target.top < bounds.top + 5) list.scrollTop -= bounds.top + 5 - target.top
       else if (target.bottom > bounds.bottom - 5) list.scrollTop += target.bottom - bounds.bottom + 5
     }
@@ -639,13 +686,15 @@ export default function Practice() {
     window.addEventListener('pointercancel', onEnd)
   }, [splitRatio])
 
-  const isListeningCollapsed = activeSection === 'listening' && listeningCollapsed
+  const isListeningCollapsed = activeSection === 'listening' && (listeningCollapsed ?? (cet && !submitted && !layout.columns))
 
   if (err) return <div className="empty-state card"><Icon name="alert" size={32}/><h3>练习加载失败</h3><p>{err}</p><button onClick={() => nav('/')}>返回试卷库</button></div>
   if (!data) return <div className="loading" role="status"><span className="spinner"/>正在加载试卷…</div>
 
   const { questions, paper } = data
   const result = data.session.result
+  const report = grade.evaluation?.report || result?.cet_grade
+  const hasSnapshot = canGrade && subjects.every((q: any) => typeof result?.detail?.[q.uid]?.submitted_text === 'string')
   const kaoyan = exam === 'kaoyan'
   const secQuestions = bySection[activeSection] || []
   const focusedQuestion = secQuestions.find((q: any) => q.uid === currentUid) || secQuestions[0]
@@ -653,7 +702,9 @@ export default function Practice() {
   const sectionPapers = [...new Set<string>(secQuestions.map((q: any) => q.paper_key || paper.paper_key))]
   const visibleQuestions = secQuestions.filter((q: any) => !q.paper_key || q.paper_key === materialPaper)
   const sections = data.sections_by_paper?.[materialPaper] || data.sections || {}
-  const audio_url = data.audio_by_paper ? data.audio_by_paper[materialPaper] : data.audio_url
+  const audioTrack = audio.byPaper.get(materialPaper)
+  const audio_url = audioTrack ? (audioTrack.ready ? (mobile ? '/sound/' + audioTrack.id + '.m4a' : '/api/audio/' + encodeURIComponent(materialPaper)) : null)
+    : data.audio_by_paper ? data.audio_by_paper[materialPaper] : data.audio_url
   // CET keeps main-or-first; kaoyan takes the focused question's own group (Text n, Part A/B).
   const mat = pickMaterial(sections[activeSection], focusedQuestion?.group_key, exam)
   const readingTranslation = !kaoyan && submitted && ['reading1', 'reading2'].includes(activeSection)
@@ -712,6 +763,8 @@ export default function Practice() {
   const currentSectionIndex = availableSections.indexOf(activeSection)
   const tabLabel = (s: string) => sectionLabel(s, exam, s === 'matching' ? partBVariant : null)
   function goSection(section: string) {
+    setSheetOpen(false)
+    pageRef.current?.querySelector('.practice-content')?.scrollTo({top: 0})
     focusQuestion(bySection[section].find(q => q.uid === sectionPositions.current[section]) || bySection[section][0])
     const titlebarH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--titlebar-h')) || 0
     if (submitted) requestAnimationFrame(() => {
@@ -743,7 +796,7 @@ export default function Practice() {
   }
 
   return (
-    <div className="practice-page" ref={pageRef} data-nav-layout={layout.rail ? 'rail' : 'top'} data-columns={layout.columns ? 'double' : 'single'}>
+    <div className="practice-page" data-section={activeSection} ref={pageRef} data-nav-layout={layout.rail ? 'rail' : 'top'} data-columns={layout.columns ? 'double' : 'single'}>
       <div className="practice-toolbar" ref={toolbarRef}>
         <div className="practice-head">
           <button className="icon-btn back-btn" aria-label="返回试卷库" title="返回试卷库" disabled={busyNow} onClick={async () => { try { refreshClock(); if (saveTimer.current != null) { clearTimeout(saveTimer.current); saveTimer.current = null } await persist(true); nav('/') } catch { /* Keep unsaved answers visible. */ } }}><Icon name="back" size={19}/></button>
@@ -759,6 +812,9 @@ export default function Practice() {
               <button onClick={() => changeFont(0.05)} aria-label="放大字号" title="放大字号">A<sup>+</sup></button>
             </div>
             <ThemeToggle compact/>
+            {coachEnabled && submitted && cet && objQs.length > 0 && <button className="sm ask-tutor" onClick={() =>
+              askTutor(result?.detail?.[currentUid || '']?.kind === 'objective' || !result?.wrong ? 'current' : 'wrong')}>
+              <Icon name="sparkle" size={16}/>智能助手</button>}
             <button className="practice-restart ghost" disabled={busyNow || saveConflict} onClick={startAgain} title="开启空白练习，之前的作答仍保留"><Icon name="restart" size={16}/><span>{restarting ? '正在重新开始…' : '重新开始'}</span></button>
             {!submitted ? (
               <button className="primary submit-btn" disabled={busyNow || saveConflict} onClick={() => setConfirming(true)}><Icon name="flag" size={16}/>{submitting ? '正在交卷…' : '交卷'}</button>
@@ -787,7 +843,14 @@ export default function Practice() {
           })}
         </div>
 
-        {activeSection === 'listening' && (
+        {activeSection === 'listening' && audioTrack && !audioTrack.ready && (
+          <div className="audio-bar no-audio-bar">
+            <span className="no-audio">{audioTrack.job?.error || '本套听力尚未下载，可继续文字练习'}</span>
+            <DownloadButton track={audioTrack} audio={audio}/>
+          </div>
+        )}
+        {activeSection === 'listening' && audio.error && <div role="alert">{audio.error} <button onClick={audio.refresh}>重试</button></div>}
+        {activeSection === 'listening' && (!audioTrack || audioTrack.ready) && (
           <AudioPlayer
             ref={audioPlayerRef}
             key={materialPaper}
@@ -824,7 +887,8 @@ export default function Practice() {
               <div><b>{objQs.length - objAnswered}</b><span>未作答</span></div>
               <div><b>{fmtElapsed(elapsed)}</b><span>用时</span></div>
             </div>
-            <p className="muted">{kaoyan
+            {canGrade && <fieldset className="coach-group" disabled={busyNow}><GradeToggle grade={grade}/>{grade.checked && <ModelSettings/>}</fieldset>}
+            <p className="muted">{canGrade ? (grade.checked ? '客观题先保存并判分，主观题完成批改后合并计算。' : '本次只统计客观题。之后可以补批交卷原稿。') : kaoyan
               ? '未作答的客观题将计为未作答；缺少参考答案的题不判分；翻译与写作不参与统计（未填写草稿也可交卷）。'
               : '未作答的客观题将计为未作答；缺少标准答案的题不判分；作文与翻译不参与统计（未填写草稿也可交卷）。'}</p>
             <div className="confirm-actions">
@@ -835,6 +899,9 @@ export default function Practice() {
         </div>
       )}
 
+      {coachEnabled && grade.popup}
+      {coachEnabled && submitted && cet && result && <PracticeTutor sid={Number(sid)} exam={exam} questions={questions}
+        detail={result.detail} current={focusedQuestion} scope={tutor} change={openTutor} jump={q => focusQuestion(q,true)}/>}
       <aside className="practice-navigation" ref={navigationRef} aria-label="练习导航">
         <div className="qnav-card">
           <div className="qnav-head"><span>题号导航</span><span className="qnav-count">{visibleQuestions.length} 题</span></div>
@@ -852,7 +919,11 @@ export default function Practice() {
           })}
       </div>
       <div className="practice-content">
-      {submitted && result && <ResultHero result={result} exam={exam} paper={paperRow(paper.paper_key)} fullMode={fullMode}/>}
+      {submitted && result && <ResultHero result={result} exam={exam} paper={paperRow(paper.paper_key)} fullMode={fullMode}
+        review={coachEnabled && cet && result.wrong > 0 ? () => askTutor('wrong') : undefined}/>}
+      {submitted && hasSnapshot && <PaperGrade grade={grade} saved={result.cet_grade} questions={subjects} jump={goSection}/>}
+      {!submitted && canGrade && ['writing','translation'].includes(activeSection) &&
+        <div className="card grade-options"><GradeToggle grade={grade}/>{grade.checked && <div className="coach-group"><ModelSettings/></div>}</div>}
       <MarkableMaterial
         key={`${materialPaper}:${activeSection}`}
         paper={materialPaper}
@@ -890,7 +961,7 @@ export default function Practice() {
             readingTranslation={readingTranslation}
             onCollapseListening={activeSection === 'listening' ? () => setListeningCollapsed(true) : undefined}
             lineCueSet={activeSection === 'listening' && (exam === 'cet4' || exam === 'cet6') && listeningLineCues?.exam === exam ? listeningLineCues.data[materialPaper] : undefined}
-            hasAudio={activeSection === 'listening' && !!audio_url && data.audio_edition !== 'NoAudio'}
+            hasAudio={activeSection === 'listening' && !!audio_url}
             activeLineSegment={activeSection === 'listening' ? activeLineSegment : null}
             onPlayLineSegment={activeSection === 'listening' ? (seg) => audioPlayerRef.current?.playSegment(seg) : undefined}
             onToggleLineLoop={activeSection === 'listening' ? (key) => audioPlayerRef.current?.toggleSegmentLoop(key) : undefined}
@@ -915,7 +986,14 @@ export default function Practice() {
             onPointerDown={handleSplitPointerDown}
           />
         )}
-        <div className="questions-col">
+        {readingSheet && <button type="button" className="sheet-toggle" data-mark-skip aria-expanded={sheetOpen} aria-controls="practice-questions"
+          onClick={() => setSheetOpen(open => !open)}>
+          <Icon name={sheetOpen ? 'book' : 'layers'} size={17}/>
+          {sheetOpen ? '收起题目，继续阅读' : '展开题目'} · 第 {focusedQuestion?.q_no} 题
+          <Icon name="chevron" size={16}/>
+        </button>}
+        <div id="practice-questions" className={'questions-col' + (readingSheet ? ' reading-sheet' : '')}
+          hidden={readingSheet && !sheetOpen}>
           {isListeningCollapsed && (
             <div className="listening-restore-bar card" data-mark-skip>
               <span className="listening-restore-label"><Icon name="headphones" size={16}/>听力篇目栏已折叠</span>
@@ -967,11 +1045,22 @@ export default function Practice() {
                 isCurrent={q.uid === currentUid}
                 favorite={favSet.has(q.uid)}
                 onToggleFav={() => toggleFav(q.uid)}
+                onAsk={coachEnabled && submitted && cet && result?.detail?.[q.uid]?.kind === 'objective'
+                  ? () => { focusQuestion(q); askTutor('current') } : undefined}
                 onReveal={() => onReveal(q.uid)}
                 analysisData={analysisData}
                 paragraphLabels={q.qtype === 'match' ? (ownMat?.content?.paragraphs || []).map((p: any) => p.label) : paragraphLabels}
                 kaoyanMaterial={kaoyan ? pickMaterial(ownSections[q.section], q.group_key, exam) : undefined}
               />
+              {coachEnabled && submitted && report?.grades[q.uid] && <details className="card submitted-feedback" data-mark-skip>
+                <summary>交卷原稿 · {report.grades[q.uid].score} / 15 分　查看批改</summary>
+                {report.grades[q.uid].blank ? <p>交卷原稿为空，未调用模型。</p> :
+                  <><blockquote>{result.detail[q.uid].submitted_text}</blockquote>
+                  <FeedbackCard kind={q.qtype} result={report.grades[q.uid]}/></>}
+              </details>}
+              {coachEnabled && cet && (q.qtype === 'essay' || q.qtype === 'translation') &&
+                <DraftReview exam={exam} kind={q.qtype} prompt={ownMat?.content?.prompt || q.stem || ''}
+                  answer={typeof answers[q.uid] === 'string' ? answers[q.uid] : ''}/>}
               </Fragment>
             )
           })}
@@ -993,7 +1082,15 @@ function sharedVariant(questions: any[] = []): string | null {
   return variants.size === 1 ? [...variants][0] : null
 }
 
-function ResultHero({ result, exam, paper, fullMode }: { result: any; exam: Exam; paper: any; fullMode: boolean }) {
+function DraftReview(props: React.ComponentProps<typeof Grader>) {
+  const [open, setOpen] = useState(false)
+  return <details className="card coach-in-place" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary>AI 批改草稿 · 自愿使用</summary>
+    {open && <Grader {...props} embedded/>}
+  </details>
+}
+
+function ResultHero({ result, exam, paper, fullMode, review }: { result: any; exam: Exam; paper: any; fullMode: boolean; review?: () => void }) {
   const kaoyan = exam === 'kaoyan'
   const graded = (result.correct || 0) + (result.wrong || 0)
   const pct = result.accuracy != null ? result.accuracy * 100 : null
@@ -1009,7 +1106,7 @@ function ResultHero({ result, exam, paper, fullMode }: { result: any; exam: Exam
           <circle cx="60" cy="60" r={R} className="ring-track"/>
           <circle cx="60" cy="60" r={R} className="ring-value" strokeDasharray={`${((pct ?? 0) / 100) * C} ${C}`}/>
         </svg>
-        <div className="ring-label"><b>{pct != null ? `${pct.toFixed(1)}%` : '—'}</b><span>正确率</span></div>
+        <div className="ring-label"><b>{pct != null ? `${pct.toFixed(1)}%` : '—'}</b><span>客观正确率</span></div>
       </div>
       <div className="result-body">
         <h2>练习完成</h2>
@@ -1025,7 +1122,8 @@ function ResultHero({ result, exam, paper, fullMode }: { result: any; exam: Exam
         {kaoyan && result.score && typeof result.score === 'object' && <KaoyanScore score={result.score}/>}
         {kaoyan && !result.score && (!fullMode || (year > 0 && year < 2005)) && <p className="muted small">
           {fullMode ? '1998–2004 年试卷结构与现行考试不同，只显示正确率，不计参考分。' : '错题重做只统计正确率，不计参考分。'}</p>}
-        {result.note && <p className="muted small">{result.note}</p>}
+        {review && <button className="ask-tutor" onClick={review}><Icon name="sparkle" size={16}/>分析本卷 {result.wrong} 道错题</button>}
+        {exam !== 'cet4' && exam !== 'cet6' && result.note && <p className="muted small">{result.note}</p>}
       </div>
       <div className="result-sections">
         {perSection.map(([k, v]: any) => {

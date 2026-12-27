@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getSettings, updateSettings } from '../api'
+import { coachEnabled } from '../features'
+import { ModelNotice, ModelSettings, configIssue } from '../components/CoachTools'
 import Icon from '../components/Icon'
 import ThemeToggle from '../components/ThemeToggle'
 import { UpdateSettings } from '../components/UpdateNotice'
 import { getDesktopApi, type DesktopInfo } from '../desktop'
 
 interface SettingsData {
+  ai_grading: boolean
   brand_name: string
   app_version: string
   bank_version: string
@@ -41,6 +44,7 @@ export default function Settings() {
   const [desktopInfo, setDesktopInfo] = useState<DesktopInfo | null>(null)
   const [resourceDir, setResourceDir] = useState('')
   const [pdfDir, setPdfDir] = useState('')
+  const [modelError, warn] = useState('')
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
@@ -64,7 +68,7 @@ export default function Settings() {
     desktop?.getDesktopInfo().then(setDesktopInfo).catch(() => {})
   }, [])
 
-  async function save(patch: { resource_directory?: string; pdf_resource_directory?: string }, okText: string) {
+  async function save(patch: { ai_grading?: boolean; resource_directory?: string; pdf_resource_directory?: string }, okText: string) {
     setSaving(true)
     setNotice(null)
     try {
@@ -111,9 +115,13 @@ export default function Settings() {
       <div className="page-heading">
         <span className="eyebrow"><Icon name="settings" size={14}/>桌面应用与本地存储</span>
         <h1>应用设置</h1>
-        <p>在这里管理听力音频目录、原卷 PDF 路径、本地数据位置与界面外观，修改后无需重启立即生效。</p>
+        <p>管理听力与原卷目录、本地数据和界面外观。</p>
       </div>
 
+      <nav className="mobile-shortcuts" aria-label="更多工具">
+        <Link to="/report" className="button"><Icon name="chart" size={16}/>题库报告</Link>
+        <Link to="/backup" className="button"><Icon name="backup" size={16}/>备份与恢复</Link>
+      </nav>
       {notice && (
         <div className={`notice${notice.kind === 'err' ? ' error' : ''}`} role="status">
           <span><Icon name={notice.kind === 'err' ? 'alert' : 'check'} size={16}/>{notice.text}</span>
@@ -123,11 +131,27 @@ export default function Settings() {
 
       {data && (
         <div className="settings-grid">
+          {coachEnabled && <section className="card settings-card settings-ai">
+            <div className="settings-card-head">
+              <div><h2><Icon name="sparkle" size={19}/>智能助手与批改</h2>
+                <p className="muted small">地址、模型和密钥只在本次窗口生效。默认开关保存在本机。</p></div>
+            </div>
+            <div className="coach-group">
+              <label className="coach-switch"><input type="checkbox" checked={data.ai_grading} disabled={saving} onChange={e => {
+                const enabled = e.target.checked
+                if (enabled && configIssue()) warn(configIssue() + ' 默认开关会保留，交卷时可以取消。')
+                void save({ ai_grading: enabled }, enabled ? '已默认开启交卷批改' : '已默认关闭交卷批改')
+              }}/>四、六级整卷默认开启 AI 批改</label>
+              <p className="muted small">确认交卷后，将作文题目、翻译原文和对应作答发送到所填接口，最多两次请求，可能产生费用。答疑需另行点击。</p>
+              <ModelSettings/>
+            </div>
+            {modelError && <ModelNotice message={modelError} close={() => warn('')}/>}
+          </section>}
           <section className="card settings-card">
             <div className="settings-card-head">
               <div>
                 <h2><Icon name="headphones" size={19}/>听力与资源目录</h2>
-                <p className="muted small">可直接指向外置盘/原题库目录（例如 F 盘真题文件夹），无需拷贝 2.6 GB 音频文件。</p>
+                <p className="muted small">已有听力可选择旧版 resources 文件夹，缺少的可到<Link to="/downloads">听力下载</Link>补齐。</p>
               </div>
               <span className={`tag ${data.audio_available_count > 0 ? 'ok' : 'warn'}`}>
                 {data.audio_available_count > 0
@@ -245,7 +269,7 @@ export default function Settings() {
             <div className="settings-card-head">
               <div>
                 <h2><Icon name="shield" size={19}/>本地数据与安全存储</h2>
-                <p className="muted small">全部做题进度、错题本、划线标记和主观题草稿均仅存于本机 SQLite 数据库中。</p>
+                <p className="muted small">练习记录和草稿保存在本机。{coachEnabled && '使用学习教练时，仅在你主动选择 AI 功能后发送界面列出的内容。'}</p>
               </div>
               <span className="tag info">{formatBytes(data.db_size_bytes)}</span>
             </div>
@@ -283,7 +307,7 @@ export default function Settings() {
                 <h2><Icon name="sparkle" size={19}/>外观与客户端信息</h2>
                 <p className="muted small">深浅色主题会自动同步到桌面窗口标题栏与系统原生控件。</p>
               </div>
-              <span className="tag">{desktop ? 'Electron 桌面客户端' : '浏览器模式'}</span>
+              <span className="tag">{desktop?.rust ? 'Rust 桌面客户端' : desktop ? 'Electron 桌面客户端' : '浏览器模式'}</span>
             </div>
 
             <div className="settings-appearance-row">
@@ -304,7 +328,7 @@ export default function Settings() {
               {desktopInfo && (
                 <div>
                   <dt>桌面运行环境</dt>
-                  <dd>Electron {desktopInfo.electronVersion} · Chromium {desktopInfo.chromeVersion} · 本地端口 {desktopInfo.port ?? '—'}</dd>
+                  <dd>{desktop?.rust ? "Rust · WebView2" : "Electron " + desktopInfo.electronVersion + " · Chromium"} {desktopInfo.chromeVersion} · 本地端口 {desktopInfo.port ?? '—'}</dd>
                 </div>
               )}
             </dl>

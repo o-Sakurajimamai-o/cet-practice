@@ -16,6 +16,8 @@ def verify_seed(path):
     with sqlite3.connect(f'{path.as_uri()}?mode=ro', uri=True) as conn:
         assert conn.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
         assert not conn.execute('PRAGMA foreign_key_check').fetchall()
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE name='coach_words'").fetchone():
+            assert not conn.execute('SELECT 1 FROM coach_words LIMIT 1').fetchone(), "coach_words"
         assert conn.execute('SELECT COUNT(*) FROM papers').fetchone()[0] == 168
         assert conn.execute('SELECT COUNT(*) FROM questions').fetchone()[0] == 8341
         for table in ['sessions', 'wrong_book', 'favorites', 'notes', 'text_marks', 'manual_fixes', 'meta']:

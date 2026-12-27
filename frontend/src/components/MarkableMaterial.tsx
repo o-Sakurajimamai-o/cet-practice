@@ -136,10 +136,13 @@ export default function MarkableMaterial({
   useEffect(() => {
     const dismissSelection = () => { setPending(null); setPopup(null) }
     const dismiss = () => { dismissSelection(); setMarkPopup(null) }
+    let captureTimer: number | undefined
     const onSelectionChange = () => {
+      window.clearTimeout(captureTimer)
       const selection = window.getSelection()
       if (!selection || selection.isCollapsed || !selection.rangeCount
         || !ref.current?.contains(selection.getRangeAt(0).commonAncestorContainer)) dismissSelection()
+      else if (window.matchMedia('(pointer: coarse)').matches) captureTimer = window.setTimeout(() => capture(), 180)
     }
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target
@@ -151,6 +154,7 @@ export default function MarkableMaterial({
     document.addEventListener('pointerdown', onPointerDown, true)
     document.addEventListener('keydown', onKeyDown)
     return () => {
+      window.clearTimeout(captureTimer)
       document.removeEventListener('selectionchange', onSelectionChange)
       document.removeEventListener('pointerdown', onPointerDown, true)
       document.removeEventListener('keydown', onKeyDown)
@@ -180,8 +184,8 @@ export default function MarkableMaterial({
     observer.observe(root, { childList: true, subtree: true, characterData: true })
     return () => { observer.disconnect(); registry.delete('practice-marks') }
   }, [marks, supported])
-  function capture(event: React.MouseEvent<HTMLDivElement>) {
-    if (event.detail === 2 || Date.now() - lastDblClickAt.current < 250) {
+  function capture(event?: React.MouseEvent<HTMLDivElement>) {
+    if (event?.detail === 2 || Date.now() - lastDblClickAt.current < 250) {
       setPending(null); setPopup(null); return
     }
     const selection = window.getSelection(), root = ref.current
@@ -211,7 +215,9 @@ export default function MarkableMaterial({
     setError('')
     setPending({ id: crypto.randomUUID(), paper_key: paper, section, passage_index: index, start_offset: start, end_offset: end, text, created_at: new Date().toISOString() })
     const rect = range.getBoundingClientRect()
-    setPopup({ x: Math.max(58, Math.min(window.innerWidth - 58, (rect.left + rect.right) / 2)), y: Math.max(8, rect.top - 44) })
+    const touch = window.matchMedia('(pointer: coarse)').matches
+    const y = touch && rect.bottom + 64 < window.innerHeight ? rect.bottom + 12 : rect.top - 44
+    setPopup({ x: Math.max(66, Math.min(window.innerWidth - 66, (rect.left + rect.right) / 2)), y: Math.max(8, y) })
   }
   async function handleDoubleClick(event: React.MouseEvent<HTMLDivElement>) {
     const root = ref.current
@@ -343,13 +349,13 @@ export default function MarkableMaterial({
     setMarkPopup({ ids, x: Math.min(window.innerWidth - halfWidth - 12, Math.max(halfWidth + 12, event.clientX)), y: Math.max(12, Math.min(window.innerHeight - 120, event.clientY + 10)) })
   }
   return <div ref={ref} onMouseUp={capture} onDoubleClick={handleDoubleClick} onClickCapture={openMarkedText}>
-    <div className="mark-tools"><span>{onLookupWord ? '双击英文单词自动标记并查词 · 拖选可标记短句 · 点击高亮可查词或取消' : '双击英文单词自动标记 · 拖选可标记短句 · 交卷后开放离线查词'}</span><button data-save-mark disabled={!pending || busy} onMouseDown={e => e.preventDefault()} onClick={save}>标记选中内容</button>
+    <div className="mark-tools"><span className="mark-help">{onLookupWord ? '双击英文单词自动标记并查词 · 拖选可标记短句 · 点击高亮可查词或取消' : '双击英文单词自动标记 · 拖选可标记短句 · 交卷后开放离线查词'}</span><button data-save-mark disabled={!pending || busy} onMouseDown={e => e.preventDefault()} onClick={save}>标记选中内容</button>
       {notice && <span className="mark-notice" role="status" aria-live="polite">{notice}</span>}
       {marks.length > 0 && <details><summary>已标记 {marks.length}</summary><ul>{marks.map(m => <li key={m.id}><span>{m.text}</span><button disabled={!!deletingId} aria-label={`删除标记 ${m.text}`} onClick={() => remove(m.id)}>取消标记</button></li>)}</ul></details>}
       {!supported && <span>当前浏览器不支持文章内高亮，已保存内容可在标记列表中查看。</span>}
       {error && <span role="alert">{error}</span>}
     </div>
-    {pending && popup && <button className="mark-popup" data-save-mark style={{ left: popup.x, top: popup.y }} disabled={busy} onMouseDown={e => e.preventDefault()} onClick={save}>标记选中内容</button>}
+    {pending && popup && <button onPointerDown={e => e.preventDefault()} className="mark-popup" data-save-mark style={{ left: popup.x, top: popup.y }} disabled={busy} onMouseDown={e => e.preventDefault()} onClick={save}>标记选中内容</button>}
     {markPopup && <div className="mark-remove-popup" data-mark-control role="group" aria-label="已标记内容操作" style={{ left: markPopup.x, top: markPopup.y }}>
       {marks.filter(m => markPopup.ids.includes(m.id)).map(m => <div className="mark-remove-row" key={m.id}>
         <span title={m.text}>{m.text}</span>

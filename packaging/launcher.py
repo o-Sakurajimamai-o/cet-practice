@@ -66,9 +66,13 @@ def main():
     parser = argparse.ArgumentParser(description='CET portable practice')
     parser.add_argument('--stop', action='store_true', help='Gracefully stop this folder\'s instance')
     parser.add_argument('--no-browser', action='store_true')
+    parser.add_argument('--desktop-pipe', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--port', type=int, default=8765)
     args = parser.parse_args()
+    user_dir_overridden = bool(os.environ.get('CET_PRACTICE_USER_DIR'))
     home, bundle, user_root = runtime_paths()
+    if (home / 'STUDY_DEMO').is_file():
+        os.environ['CET_AUTO_MERGE'] = '0'
     frozen = getattr(sys, 'frozen', False)
     data = user_root / 'data'
     data.mkdir(parents=True, exist_ok=True)
@@ -95,6 +99,8 @@ def main():
             try:
                 record = json.loads(record_path.read_text(encoding='utf-8'))
                 if local_request(record).get('instance_id') == record.get('instance_id'):
+                    if args.desktop_pipe:
+                        print(f"CET_READY {int(record['port'])}", flush=True)
                     if not args.no_browser: webbrowser.open(f"http://127.0.0.1:{record['port']}/")
                     print(f"Already running: http://127.0.0.1:{record['port']}/"); return
             except (OSError, ValueError, KeyError): time.sleep(.25)
@@ -118,9 +124,13 @@ def main():
         settings_path = user_root / 'settings.json'
         os.environ['CET_SETTINGS_PATH'] = str(settings_path)
         settings = json.loads(settings_path.read_text(encoding='utf-8-sig')) if settings_path.exists() else {}
-        resources = Path(settings.get('resource_directory', 'resources'))
+        raw_resources = str(settings.get('resource_directory') or 'resources').strip() or 'resources'
+        resources = Path(raw_resources).expanduser()
         if not resources.is_absolute(): resources = home / resources
         os.environ['CET6_PROJECT_DIR'] = str(home)
+        os.environ['CET6_APP_HOME'] = str(home)
+        os.environ['CET6_USER_ROOT'] = str(user_root)
+        os.environ.setdefault('CET_AUTO_MERGE', '1' if (frozen and not user_dir_overridden) else '0')
         os.environ['CET6_RESOURCE_ROOT'] = str(resources.resolve())
         os.environ['CET_RESOURCE_ROOT'] = str(resources.resolve())
         if settings.get('pdf_resource_directory'):
@@ -137,7 +147,10 @@ def main():
             edition = 'WithAudio' if resources.is_dir() else 'NoAudio'
             sys.path.insert(0, str(home / 'backend'))
         if edition not in ('NoAudio', 'WithAudio'): raise RuntimeError('Unknown release edition')
-        os.environ['CET_AUDIO_EDITION'] = edition
+        # Keep app.state.package_edition tied to release.json for updater matching, while allowing
+        # a NoAudio package with an explicit carried-over or user-configured resource directory to play audio.
+        runtime_audio_edition = 'WithAudio' if (edition == 'NoAudio' and raw_resources != 'resources' and resources.is_dir()) else edition
+        os.environ['CET_AUDIO_EDITION'] = runtime_audio_edition
         instance_id, token = secrets.token_hex(16), secrets.token_hex(32)
         os.environ['CET6_INSTANCE_TOKEN'] = token
         from app.main import app
@@ -169,12 +182,24 @@ def main():
                     webbrowser.open(f'http://127.0.0.1:{port}/'); return
                 if server.should_exit: return
                 time.sleep(.1)
+        def desktop_lifetime():
+            # Only a window that started this server owns its lifetime. EOF also handles a GUI crash.
+            while not server.started:
+                if server.should_exit: return
+                time.sleep(.05)
+            try:
+                print(f'CET_READY {port}', flush=True)
+                os.read(sys.stdin.fileno(), 1)
+            finally:
+                server.should_exit = True
         try:
             if sys.platform == 'darwin' and not args.no_browser:
                 from mac_menu import run_menu
                 native_quit_app = run_menu(server, sock, port, user_root, settings_path, settings)
             else:
-                if not args.no_browser: threading.Thread(target=open_when_ready, daemon=True).start()
+                if args.desktop_pipe:
+                    threading.Thread(target=desktop_lifetime, daemon=True).start()
+                elif not args.no_browser: threading.Thread(target=open_when_ready, daemon=True).start()
                 server.run(sockets=[sock])
         finally:
             sock.close()

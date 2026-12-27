@@ -1,0 +1,104 @@
+.settings-ai { grid-column:1/-1 }
+.model-notice { width:min(540px,94vw); border:1px solid var(--border); border-radius:18px; padding:24px; background:var(--surface); color:var(--text); box-shadow:var(--shadow-lg); overflow:auto }
+.model-notice::backdrop { background:#0b102768; backdrop-filter:blur(4px) }
+.model-notice h2 { font-size:19px; margin:0 }
+.model-notice [role=alert] { font-size:14px; color:var(--text-2) }
+.ask-tutor, .tutor-start button.sm { color:var(--primary-ink); background:var(--primary-soft); border-color:var(--primary-soft-2) }
+.ask-tutor:hover, .tutor-start button.sm:hover { background:var(--primary-soft-2) }
+body:has(.tutor-panel) .dict-fab-wrap, body:has(.confirm-dialog) .dict-fab-wrap { display:none }
+.tutor-panel {
+  --tutor-w:404px;
+  position:fixed; z-index:94; top:calc(var(--titlebar-h) + 12px); bottom:12px; right:14px;
+  width:min(var(--tutor-w),calc(100vw - 28px)); background:var(--surface); color:var(--text);
+  box-shadow:var(--shadow-lg); border:1px solid var(--border); border-radius:20px; overflow:hidden;
+  display:grid; grid-template-rows:auto auto minmax(0,1fr) auto; font:14px/1.65 var(--font-sans); overflow-wrap:anywhere;
+}
+.tutor-head,.tutor-verdict,.tutor-tabs,.tutor-label,.tutor-input > div,.feedback-lead,.feedback-dim > div { display:flex; align-items:center; gap:8px }
+.tutor-head { padding:16px 16px 12px; background:linear-gradient(140deg,var(--primary-soft),var(--surface)) }
+.tutor-head > div:nth-child(2) { flex:1; min-width:0 }
+.tutor-head b { font-size:16px }
+.tutor-panel small,.feedback-lead span { display:block; font-size:12px; color:var(--muted) }
+.tutor-head small { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; max-width:100% }
+.tutor-logo { border-radius:13px; background:linear-gradient(135deg,var(--hero-via),var(--hero-to)); color:white; width:40px; height:40px; display:grid; place-items:center }
+.tutor-context { padding:10px 18px 12px; border-bottom:1px solid var(--border) }
+.tutor-tabs { padding:4px; background:var(--surface-3); border-radius:12px; margin-bottom:10px }
+.tutor-tabs button { font-size:13px; flex:1; padding:5px 4px; min-height:31px; border:0; background:none; color:var(--muted) }
+.tutor-tabs button[aria-pressed=true] { background:var(--surface); color:var(--primary-ink); box-shadow:var(--shadow-sm); font-weight:650 }
+.tutor-context select { display:block; font-size:13px; width:100%; min-width:0; padding:5px; background:var(--surface); border:1px solid var(--border); color:var(--text); border-radius:7px }
+.tutor-verdict { justify-content:space-between; margin-top:8px; font-size:13px; flex-wrap:wrap }
+.tutor-log { overflow:auto; padding:18px; overscroll-behavior:contain; scrollbar-width:thin }
+.tutor-start h3 { margin:0; font-size:17px }
+.tutor-start p { color:var(--muted); max-height:115px; overflow:auto }
+.tutor-start button.sm { display:flex; width:fit-content; margin:9px 0; line-height:1.5; padding:8px 12px; border-radius:18px }
+.tutor-start button:last-child { color:var(--text-2); border-color:var(--border); background:var(--surface-2) }
+.tutor-log article { display:grid; gap:12px; margin-bottom:20px }
+.tutor-log article p { white-space:pre-wrap; margin:0 }
+.tutor-me { justify-self:end; max-width:90%; padding:10px 14px; border-radius:15px 15px 3px 15px; background:var(--primary-soft); color:var(--primary-ink) }
+.tutor-label { font-weight:650; color:var(--primary-ink) }
+.tutor-finding { border:1px solid var(--border); padding:12px; border-radius:13px }
+.tutor-finding .text-button { padding:0 }
+.tutor-finding blockquote,.feedback-card blockquote,.submitted-feedback > blockquote { margin:10px 0; padding:8px 13px; background:var(--surface-2); border-left:3px solid var(--primary); font:16px/1.6 var(--font-read); white-space:pre-wrap; overflow-wrap:anywhere }
+.tutor-finding blockquote small { font-family:var(--font-sans) }
+.tutor-panel form { border-top:1px solid var(--border); padding:12px 15px }
+.tutor-panel form small { line-height:1.5; margin-top:6px }
+.tutor-input { padding:8px; background:var(--surface-2); border:1px solid var(--border-strong); border-radius:13px }
+.tutor-input:focus-within { border-color:var(--primary); box-shadow:var(--ring) }
+.tutor-input textarea { font:inherit; padding:2px 5px; width:100%; resize:none; background:transparent; border:none; color:var(--text); box-shadow:none }
+.tutor-input button:last-child { margin-left:auto }
+.grade-options,.grade-paper,.submitted-feedback { padding:18px 22px; margin:0 0 18px }
+.grade-toggle { font-size:13px; text-align:left; background:var(--primary-soft); color:var(--primary-ink); border-radius:12px; padding:12px 15px }
+.grade-toggle p { margin:5px 0 0; line-height:1.6; color:var(--text-2) }
+.grade-toggle label { font-weight:650 }
+.grade-toggle + .coach-group { margin-top:10px; text-align:left }
+.confirm-dialog:has(.grade-toggle) { margin-top:1vh; max-width:540px }
+.grade-strip { display:flex; align-items:center; flex-wrap:wrap; gap:13px 22px; justify-content:space-between }
+.grade-strip > div:first-child { flex:1 1 160px }
+.grade-strip p,.grade-paper > p { margin:7px 0 0 }
+.grade-strip > div:not(:first-child),.grade-section { display:grid; gap:3px; text-align:left; align-items:center; font-size:14px }
+.grade-strip b { font-size:18px; font-variant-numeric:tabular-nums }
+.grade-total b,.feedback-lead strong { font-size:34px; color:var(--primary-ink); letter-spacing:-.035em }
+.grade-strip .grade-section { color:var(--primary-ink); border:1px solid var(--primary-soft-2); background:var(--primary-soft); border-radius:13px; padding:9px 16px; flex:0 1 126px }
+.grade-section span { display:flex; justify-content:space-between; align-items:center }
+.grade-section[aria-expanded=true] { outline:2px solid var(--primary) }
+.grade-section[aria-expanded=true] svg { transform:rotate(90deg) }
+.grade-expanded { margin-top:16px; border-top:1px solid var(--border); padding-top:16px }
+.grade-expanded > button { float:right; margin:9px }
+.grade-usage summary,.submitted-feedback summary { font-size:13px; cursor:pointer; color:var(--primary-ink); margin-top:6px }
+.submitted-feedback { margin:14px 0 }
+.feedback-card { font:14px/1.8 var(--font-sans); text-align:left; color:var(--text-2); overflow-wrap:anywhere }
+.feedback-card h4 { margin:16px 0 8px; color:var(--text); font-size:15px }
+.feedback-card h4 small { font-weight:400; margin-left:6px; color:var(--muted) }
+.feedback-lead { gap:18px; margin:10px 0 }
+.feedback-lead > div:first-child { white-space:nowrap; line-height:1.3 }
+.feedback-dim { padding:10px 0; border-top:1px solid var(--border) }
+.feedback-dim p { margin:3px 0 0 }
+.feedback-dim span { margin-left:auto; display:flex; gap:4px }
+.feedback-dim i { width:14px; height:5px; border-radius:4px; background:var(--surface-3) }
+.feedback-dim i.on { background:var(--primary) }
+.feedback-next { padding:11px 14px; border-radius:12px; background:var(--success-soft); color:var(--text-2) }
+.feedback-next b { color:var(--success) }
+@media(min-width:1280px) {
+  .practice-page:has(.tutor-panel) { margin-right:380px }
+  .practice-page:has(.tutor-panel) .section-side-switch { display:none }
+  .tutor-panel { box-shadow:var(--shadow) }
+}
+@media(max-width:620px) {
+  .tutor-panel { inset:var(--titlebar-h) 0 0; width:100%; border:0; border-radius:0 }
+  .grade-strip { gap:12px; justify-content:space-around }
+  .grade-strip .grade-section { flex:1 0 90px }
+  .grade-expanded > button { float:none }
+  .grade-strip > div:first-child { flex-basis:100% }
+  .grade-options,.grade-paper,.submitted-feedback { padding:14px }
+  .model-notice { padding:16px }
+}
+@media(max-height:600px) {
+  .tutor-head,.tutor-context,.tutor-panel form { padding-block:5px }
+  .tutor-tabs { margin-bottom:3px }
+  .tutor-panel { overflow:auto; grid-template-rows:auto auto minmax(145px,1fr) auto }
+}
+.tutor-demo { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; padding:15px 22px; margin-bottom:16px; gap:12px }
+.tutor-demo p { font-size:13px; color:var(--muted); margin:3px 0 0 }
+.review-verdict { padding:15px; background:var(--primary-soft); border-radius:12px }
+.review-verdict p { margin:4px 0 }
+.review-verdict blockquote { margin:7px 0 }
+.confirm-dialog .coach-group { text-align:left; gap:10px }

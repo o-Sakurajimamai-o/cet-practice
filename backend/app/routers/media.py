@@ -2,14 +2,65 @@
 from __future__ import annotations
 
 import mimetypes
+from contextlib import closing
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse
 
-from .. import db
-from ..common import _paper_or_404, _safe_source_path, get_audio_edition, get_pdf_root, get_root
+from pydantic import BaseModel, Field
+
+from .. import db, listening
+from ..common import _paper_or_404, _safe_source_path, get_pdf_root, get_root
+from .backup import _guard_local
 
 router = APIRouter()
+
+
+class AudioChanges(BaseModel):
+    action: Literal["download", "cancel", "remove"]
+    ids: list[str] = Field(min_length=1, max_length=100)
+
+
+@router.get("/api/listening")
+def listening_catalog():
+    with closing(db.connect()) as conn:
+        rows = conn.execute(
+            "SELECT paper_key, exam_type, year, month, set_no, audio_path FROM papers "
+            "WHERE exam_type IN ('cet4','cet6') AND audio_path IS NOT NULL "
+            "ORDER BY year DESC, month DESC, set_no"
+        ).fetchall()
+    jobs = listening.downloads.status()
+    files = {}
+    for row in rows:
+        rel = row["audio_path"]
+        item = listening.CATALOG.get(rel)
+        if not item:
+            continue
+        key = item["sha256"]
+        if key not in files:
+            path = listening.locate(rel)
+            dest = listening.managed(rel)
+            files[key] = dict(id=key, size=item["size"], exam=row["exam_type"],
+                              year=row["year"], month=row["month"], papers=[],
+                              ready=path is not None, managed=dest.is_file(),
+                              partial=listening.partial_size(rel),
+                              job=jobs.get(key))
+        files[key]["papers"].append(dict(key=row["paper_key"], number=row["set_no"]))
+    return list(files.values())
+
+
+@router.post("/api/listening")
+def change_listening(request: Request, body: AudioChanges):
+    _guard_local(request, require_custom_header=True)
+    if body.action == "download":
+        listening.downloads.enqueue(body.ids)
+    else:
+        try:
+            listening.downloads.control(body.ids, body.action)
+        except OSError:
+            raise HTTPException(409, "文件正在使用或不可写，请关闭播放器再试")
+    return {"ok": True}
 
 
 @router.get("/api/audio/{paper_key}")
@@ -20,12 +71,10 @@ def audio_file(paper_key: str, request: Request):
         relp = p["audio_path"]
     finally:
         conn.close()
-    if get_audio_edition() == "NoAudio":
-        raise HTTPException(404, "当前为无听力音频版，题目、录音原文和解析仍可使用")
     if not relp:
         raise HTTPException(404, "该套次无听力音频")
-    path = _safe_source_path(relp)
-    if not path.is_file():
+    path = listening.locate(relp)
+    if path is None:
         raise HTTPException(404, "音频文件不存在")
     media_type = mimetypes.guess_type(path.name)[0] or "audio/mp4"
     # Starlette handles suffix/open ranges, If-Range, and 416 responses consistently.
