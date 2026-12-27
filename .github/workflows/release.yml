@@ -27,6 +27,11 @@ on:
         required: false
         type: boolean
         default: false
+      reuse_runs:
+        description: 'Space-separated release run IDs for compatible successful artifacts'
+        required: false
+        type: string
+        default: ''
       release_notes:
         description: 'Optional custom release notes body (verification and size summary are appended)'
         required: false
@@ -43,6 +48,7 @@ jobs:
     name: Prepare release metadata
     permissions:
       contents: write
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -52,8 +58,14 @@ jobs:
       seed_asset: ${{ steps.meta.outputs.seed_asset }}
       seed_sha256: ${{ steps.meta.outputs.seed_sha256 }}
       source_sha: ${{ steps.meta.outputs.source_sha }}
+      desktop: ${{ steps.meta.outputs.desktop }}
+      mobile: ${{ steps.meta.outputs.mobile }}
+      reuse: ${{ steps.meta.outputs.reuse }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - id: meta
         name: Validate version, tag and draft release
         env:
@@ -63,6 +75,7 @@ jobs:
           INPUT_RELEASE_ID: ${{ inputs.release_id }}
           INPUT_SEED_ASSET: ${{ inputs.seed_asset }}
           INPUT_SEED_SHA256: ${{ inputs.seed_sha256 }}
+          REUSE_RUN: ${{ inputs.reuse_runs }}
           INPUT_PUBLISH: ${{ inputs.publish }}
           SOURCE_SHA: ${{ github.sha }}
         run: |
@@ -96,6 +109,10 @@ jobs:
           def get(path):
               return json.loads(subprocess.check_output(['gh', 'api', path]))
 
+          sys.path.insert(0, str(Path('packaging').resolve()))
+          from plan_release import plan
+          plan(get, base, source_sha, os.environ.get("REUSE_RUN", ""))
+
           release_id = (os.environ.get('INPUT_RELEASE_ID') or '').strip()
           if release_id:
               assert re.fullmatch(r'[0-9]+', release_id), f'Invalid release_id: {release_id!r}'
@@ -123,6 +140,7 @@ jobs:
           PY
 
   build:
+    if: needs.prepare.outputs.desktop != '[]'
     needs: [prepare]
     env:
       PYTHONUTF8: '1'
@@ -130,13 +148,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        include:
-          - {runner: windows-2025, platform: Windows-x64, arch: x64, edition: NoAudio}
-          - {runner: windows-2025, platform: Windows-x64, arch: x64, edition: WithAudio}
-          - {runner: macos-15, platform: macOS-arm64, arch: arm64, edition: NoAudio}
-          - {runner: macos-15, platform: macOS-arm64, arch: arm64, edition: WithAudio}
-          - {runner: macos-15-intel, platform: macOS-x86_64, arch: x86_64, edition: NoAudio}
-          - {runner: macos-15-intel, platform: macOS-x86_64, arch: x86_64, edition: WithAudio}
+        include: ${{ fromJSON(needs.prepare.outputs.desktop) }}
     name: ${{ matrix.platform }}-${{ matrix.edition }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -212,6 +224,7 @@ jobs:
           if-no-files-found: error
 
   mobile:
+    if: needs.prepare.outputs.mobile != '[]'
     needs: prepare
     permissions:
       contents: read
@@ -219,9 +232,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        include:
-          - { runner: ubuntu-24.04, name: Android, file: Android.apk }
-          - { runner: macos-15, name: iOS, file: iOS-unsigned.ipa }
+        include: ${{ fromJSON(needs.prepare.outputs.mobile) }}
     name: Mobile-${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
@@ -307,12 +318,16 @@ jobs:
       contents: write
       actions: read
     needs: [prepare, build, mobile]
-    if: inputs.publish
+    if: >-
+      ${{ !cancelled() && inputs.publish && needs.prepare.result == 'success' &&
+      contains(fromJSON('["success","skipped"]'), needs.mobile.result) &&
+      contains(fromJSON('["success","skipped"]'), needs.build.result) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      REUSE_JSON: ${{ needs.prepare.outputs.reuse }}
       RUN_ID: ${{ github.run_id }}
       SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
       APP_VERSION: ${{ needs.prepare.outputs.app_version }}
@@ -348,15 +363,19 @@ jobs:
           persist-credentials: false
       - name: Download eight verified builds
         run: |
+          download() {
+            local name="$1" dest="$2" run
+            run="$(jq -r --arg key "$name" '.[$key] // empty' <<< "$REUSE_JSON")"
+            gh run download "${run:-$RUN_ID}" -n "$name" -D "$dest"
+          }
           for platform in Windows-x64 macOS-arm64 macOS-x86_64; do
             for edition in NoAudio WithAudio; do
               name="$platform-$edition"
-              gh run download "$RUN_ID" -n "$name" -D "assets/$name"
+              download "$name" "assets/$name"
             done
           done
-          for platform in Android iOS; do
-            gh run download "$RUN_ID" -n "Mobile-$platform" -D assets/mobile
-          done
+          download Mobile-Android assets/mobile
+          download Mobile-iOS assets/mobile
           python3 mobile/check_package.py assets/mobile "$APP_VERSION"
       - name: Recheck build reports, hashes and size; write release notes
         run: |
@@ -422,6 +441,7 @@ jobs:
                   'tag': release_tag,
                   'source_sha': os.environ['SOURCE_SHA'],
                   'build_run': os.environ['RUN_ID'],
+                  'reused_artifacts': json.loads(os.environ['REUSE_JSON']),
                   'assets': manifest,
                   'checks': reports,
               }, indent=2),

@@ -16,7 +16,7 @@ class Listening(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(temp.name).resolve()  # Match production roots even when /var aliases /private/var.
         self.external = self.root / "custom"
         for obj, attr, value in [
             (db, "DB_PATH", self.root / "data" / "test.db"),

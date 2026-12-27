@@ -41,7 +41,8 @@ info = plistlib.loads((app / "Info.plist").read_bytes())
 assert info["CFBundleIdentifier"] == bundle and info["CFBundleShortVersionString"] == version
 assert sorted(info["UIDeviceFamily"]) == [1, 2] and info["DTPlatformName"] == "iphoneos"
 assert not (app / "embedded.mobileprovision").exists()
-run("xcrun", "lipo", "-verify_arch", "arm64", str(app / "CETPractice"))
+architectures = subprocess.check_output(["xcrun", "lipo", "-archs", str(app / "CETPractice")], text=True)
+assert architectures.split() == ["arm64"], architectures
 ipa = output / f"CET-Practice-v{version}-iOS-unsigned.ipa"
 with zipfile.ZipFile(ipa, "w", zipfile.ZIP_DEFLATED, compresslevel=7) as z:
     for file in sorted(app.rglob("*")):
@@ -51,10 +52,13 @@ with zipfile.ZipFile(ipa, "w", zipfile.ZIP_DEFLATED, compresslevel=7) as z:
 sim_app = build("iOS Simulator", "iphonesimulator")
 devices = json.loads(sim("list", "devices", "available", "--json"))["devices"]
 for family in ("iPhone", "iPad"):
-    ids = [d["udid"] for os_name, group in devices.items() if ".iOS-" in os_name
+    # Prefer the runtime shipped with Xcode; avoid incompatible newer device profiles.
+    runtime = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"], text=True).strip()
+    preferred = ".iOS-" + runtime.replace(".", "-")
+    ids = [d["udid"] for os_name, group in sorted(devices.items(), key=lambda row: preferred not in row[0]) if ".iOS-" in os_name
            for d in group if d["name"].startswith(family)]
     assert ids, (family, devices.keys())
-    udid = ids[-1]
+    udid = ids[0]
     print("Testing", family, udid, flush=True)
     try:
         sim("bootstatus", udid, "-b")
